@@ -1,4 +1,5 @@
 import urllib.parse
+from typing import Literal
 
 from pydantic import computed_field
 from pydantic_settings import BaseSettings
@@ -8,8 +9,9 @@ class Settings(BaseSettings):
     port: int = 5000
     database_url: str
     node_env: str = "development"
-    log_file: str = "/tmp/amulock_api.log"
-    log_level: str = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    # Logs go to stderr: "text" is readable (local), "json" is one object per line (production).
+    log_format: Literal["json", "text"] = "text"
 
     # Comma-separated browser origins allowed by CORS (Guest app, Venue app).
     cors_origins: str = "http://localhost:5173,http://localhost:5174"

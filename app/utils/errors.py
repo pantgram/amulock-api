@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.config.logging_config import logger
+from app.config.logging_config import request_id_var
 
 _ERROR_NAMES_BY_STATUS = {
     400: "ValidationError",
@@ -174,8 +174,10 @@ async def rate_limit_handler(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def generic_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("Unhandled exception")
+    # Not logged here: Starlette re-raises after this handler and uvicorn logs the traceback (with the
+    # request ID). The crash skips the request middleware, so the ID header is added here instead.
     return JSONResponse(
         status_code=500,
         content={"error": "InternalServerError", "message": "An unexpected error occurred"},
+        headers={"X-Request-ID": request_id_var.get()},
     )

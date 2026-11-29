@@ -11,7 +11,8 @@ Built with **FastAPI**, **SQLAlchemy 2.0 (async)** and **PostgreSQL**, with **Cl
 - **Claims** — guests open one from the counter QR (or staff create it), staff store it at the next free position and hand it back at pickup; closing an event marks leftovers as unclaimed
 - **Guest contacts** — phone or email, encrypted at rest, searchable by keyed hash, only ever shown masked
 - **Venues** — one Clerk account per venue; every query is scoped to it
-- **Cross-cutting** — camelCase JSON, consistent `{"error", "message"}` errors, CORS, rate-limited guest writes
+- **Venue accounts** — created and removed by a Svix-signed Clerk webhook (`user.created`, `user.deleted`)
+- **Cross-cutting** — camelCase JSON, consistent `{"error", "message"}` errors, CORS, rate-limited guest writes, request IDs and JSON logs
 
 Out of scope for now: staff users and roles, an Admin app, plans and billing, notifications.
 
@@ -32,7 +33,8 @@ Out of scope for now: staff users and roles, an Admin app, plans and billing, no
 
 - Python ≥ 3.12
 - [uv](https://docs.astral.sh/uv/)
-- PostgreSQL (or `docker compose up -d db`)
+- PostgreSQL (local or hosted, e.g. Neon)
+- Docker, for the test database
 - A Clerk application
 
 ### Installation
@@ -47,14 +49,21 @@ cp .env.example .env      # set DATABASE_URL, CLERK_SECRET_KEY and CONTACT_SECRE
 ### Running
 
 ```bash
-docker compose up -d db                                   # Postgres on localhost:5432
 uv run alembic upgrade head
-uv run python -m scripts.seed --clerk-user-id user_xxx    # demo venue linked to your Clerk account
 uv run uvicorn app.main:app --reload --port 5000
 ```
 
 The API is served at `http://localhost:5000/api/v1`, with interactive docs at `/docs`.
-Create the venue's Clerk account under **Users** in the Clerk dashboard and pass its user ID.
+
+Venue accounts come from Clerk. Point a Clerk webhook (`user.created`, `user.deleted`) at
+`/api/v1/webhooks/clerk` and set `CLERK_WEBHOOK_SECRET`; creating a user under **Users** in the Clerk
+dashboard then creates an empty venue for it. To give that venue demo data and call it without the Venue app:
+
+```bash
+uv run python -m scripts.seed --clerk-user-id user_xxx          # positions A-1..B-20 and an open event
+TOKEN=$(uv run python -m scripts.clerk_token --clerk-user-id user_xxx)   # dev instances only
+curl -H "Authorization: Bearer $TOKEN" http://localhost:5000/api/v1/venue/me
+```
 
 Or run everything in containers: `docker compose up --build`.
 
@@ -94,25 +103,42 @@ TEST_DATABASE_URL=postgresql+asyncpg://amulock:amulock@localhost:5432/amulock_te
 | GET | `/api/v1/venue/claims/by-token/{guestToken}` | Clerk |
 | GET | `/api/v1/venue/claims/{claimId}` | Clerk |
 | POST | `/api/v1/venue/claims/{claimId}/store`, `/collect`, `/cancel` | Clerk |
+| POST | `/api/v1/webhooks/clerk` | Svix signature |
 
 The live OpenAPI spec is served at `/openapi.json` (docs at `/docs`).
 
 Errors are `{"error": "<Name>", "message": "..."}`. Clients switch on `error`, e.g. `EventNotOpenError`, `PositionOccupiedError`, `ClaimWrongStateError`, `NotVenueAccountError`.
 
+## Logging
+
+Logs go to stderr, one line per event. `LOG_FORMAT=text` (default) is for reading in a terminal;
+`LOG_FORMAT=json` (set in the Docker image) writes one JSON object per line for log tools. `LOG_LEVEL` sets
+the level (`DEBUG`, `INFO`, ...).
+
+Every request gets an ID: the caller's `X-Request-ID` header if it is short and plain, otherwise a new one.
+It is returned in the `X-Request-ID` response header (also on 500s) and attached to every log line written
+while handling that request, so one request's lines can be found together. Each request also gets one
+access line (`GET /api/v1/health 200 1ms`), with guest and counter tokens masked (`c_***`).
+
+```json
+{"timestamp": "2026-11-29T14:59:25.401467+00:00", "level": "INFO", "logger": "amulock", "request_id": "3abd2175b7e149a798a5641cbfe61153", "message": "GET /api/v1/health 200 1ms"}
+```
+
 ## Project Structure
 
 ```
 app/
-  api/v1/          routers: health, guest, venue
+  api/v1/          routers: health, guest, venue, webhook (Clerk)
   config/          settings, database (auto-commit sessions), logging, rate limiter
   dependencies/    Clerk auth -> current venue
+  middleware/      request ID + access log
   models/          venues, positions, events, claims (+ enums)
   schemas/         CamelModel request/response models
   services/        business logic (venue: events + positions; claim)
   utils/           errors, tokens, contact encryption/hashing
   tests/           pytest suite (Postgres)
 alembic/           migrations
-scripts/           seed
+scripts/           seed (demo data), clerk_token (session token for local calls)
 ```
 
 See [`AGENTS.md`](AGENTS.md) for conventions.

@@ -12,7 +12,6 @@ _TEST_ENV = {
     "CLERK_AUTHORIZED_PARTIES": "",
     "CONTACT_SECRET_KEY": "test-contact-secret",
     "NODE_ENV": "test",
-    "LOG_FILE": "/tmp/amulock_api_test.log",
 }
 for _key, _value in _TEST_ENV.items():
     os.environ.setdefault(_key, _value)

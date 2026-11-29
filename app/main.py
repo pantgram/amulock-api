@@ -10,7 +10,7 @@ from app.api.v1 import router
 from app.config.database import engine
 from app.config.limiter import limiter
 from app.config.logging_config import logger
-from app.config.settings import settings
+from app.middleware.request_id import request_id_and_access_log
 from app.utils.errors import (
     AppError,
     app_error_handler,
@@ -50,4 +50,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],  # let browser apps read it
 )
+
+# Added last, so it runs first (outermost): CORS responses get a request ID too.
+app.middleware("http")(request_id_and_access_log)

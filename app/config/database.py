@@ -3,7 +3,6 @@ from typing import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
-from app.config.logging_config import logger
 from app.config.settings import settings
 
 engine = create_async_engine(
@@ -37,8 +36,9 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             yield session
             await session.commit()
         except Exception:
+            # Not logged here: AppErrors are expected, and anything else reaches generic_error_handler,
+            # which logs it once with the request ID.
             await session.rollback()
-            logger.exception("Database session rolled back due to unhandled exception", exc_info=True)
             raise
         finally:
             await session.close()
