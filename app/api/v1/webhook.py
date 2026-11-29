@@ -1,10 +1,9 @@
 import json
 
-from fastapi import APIRouter, Depends, Request
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Request
 from svix.webhooks import Webhook, WebhookVerificationError
 
-from app.config.database import get_db
+from app.config.database import DbSession
 from app.config.logging_config import logger
 from app.config.settings import settings
 from app.schemas.webhook import WebhookAckResponse
@@ -30,7 +29,7 @@ def verify_webhook(payload: bytes, headers: dict) -> dict:
 
 
 @router.post("/clerk", response_model=WebhookAckResponse)
-async def clerk_webhook(request: Request, db: AsyncSession = Depends(get_db)):
+async def clerk_webhook(request: Request, db: DbSession):
     """Receive Clerk user lifecycle events for venue accounts (one Clerk account per venue).
 
     ``user.created`` links the new account to a new, empty venue (counter token, no positions,

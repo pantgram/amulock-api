@@ -52,6 +52,50 @@ class TestContract:
         }
 
 
+class TestDbSessionScope:
+    def test_every_route_commits_before_responding(self):
+        """Every get_db must be scope="function" (use DbSession): the default commits after the response."""
+        from fastapi.routing import APIRoute
+
+        from app.config.database import get_db
+        from app.main import app
+
+        def db_scopes(dependant):
+            for dep in dependant.dependencies:
+                if dep.call is get_db:
+                    yield dep.scope
+                yield from db_scopes(dep)
+
+        def api_routes(router):
+            # FastAPI keeps included routers nested (app.routes holds wrappers with .original_router).
+            for route in router.routes:
+                if isinstance(route, APIRoute):
+                    yield route
+                elif (included := getattr(route, "original_router", None)) is not None:
+                    yield from api_routes(included)
+
+        found = 0
+        for route in api_routes(app.router):
+            for scope in db_scopes(route.dependant):
+                found += 1
+                assert scope == "function", f"{route.path} injects get_db with scope={scope!r}; use DbSession"
+        assert found > 20  # every Venue and Guest route, plus get_current_venue
+
+    async def test_failed_commit_is_a_500_not_a_success(self, client, venue_headers, monkeypatch):
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        async def failing_commit(self):
+            raise RuntimeError("commit failed")
+
+        monkeypatch.setattr(AsyncSession, "commit", failing_commit)
+        response = await client.post(
+            f"{API}/venue/events", headers=venue_headers, json={"name": "Night", "startsAt": "2026-11-27T22:00:00Z"}
+        )
+
+        assert response.status_code == 500
+        assert response.json()["error"] == "InternalServerError"
+
+
 class TestErrorFormats:
     async def test_validation_error_format(self, client, venue_headers):
         response = await client.post(

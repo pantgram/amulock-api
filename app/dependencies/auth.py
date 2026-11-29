@@ -1,10 +1,11 @@
+from typing import Annotated
+
 from clerk_backend_api import AuthenticateRequestOptions, authenticate_request
 from fastapi import Depends, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config.database import get_db
+from app.config.database import DbSession
 from app.config.logging_config import logger
 from app.config.settings import settings
 from app.models.venue import Venue
@@ -39,8 +40,8 @@ def authenticate_clerk_request(request: Request) -> dict:
 
 async def get_current_venue(
     request: Request,
+    db: DbSession,
     _: HTTPAuthorizationCredentials | None = Security(bearer_scheme),
-    db: AsyncSession = Depends(get_db),
 ) -> Venue:
     """The venue whose Clerk account signed this request. Every Venue app query is scoped to it.
 
@@ -57,3 +58,6 @@ async def get_current_venue(
         # Valid Clerk token, but this account isn't linked to a venue.
         raise NotVenueAccountError()
     return venue
+
+
+CurrentVenue = Annotated[Venue, Depends(get_current_venue)]
