@@ -76,7 +76,7 @@ class TestUserCreated:
         assert response.json() == {"received": True}
         venue = await venue_of(session, "user_new")
         assert venue.name == NEW_VENUE_NAME
-        assert venue.counter_token.startswith("v_")
+        assert venue.venue_token.startswith("v_")
         assert await session.scalar(select(Position).where(Position.venue_id == venue.id)) is None
 
         me = await client.get(f"{API}/venue/me", headers=auth_headers_for(venue))
@@ -88,7 +88,7 @@ class TestUserCreated:
 
         assert response.status_code == 200
         again = await venue_of(session, venue.clerk_id)
-        assert (again.id, again.name, again.counter_token) == (venue.id, "Demo Club", venue.counter_token)
+        assert (again.id, again.name, again.venue_token) == (venue.id, "Demo Club", venue.venue_token)
 
 
 class TestUserUpdated:

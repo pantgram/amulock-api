@@ -10,15 +10,15 @@ class GuestEventResponse(CamelModel):
     offer_text: str | None
 
 
-class GuestCounterResponse(CamelModel):
-    """What the counter QR opens: the venue and its open event (null when the cloakroom is closed)."""
+class GuestVenueResponse(CamelModel):
+    """What the venue QR opens: the venue and its open event (null when the cloakroom is closed)."""
 
     venue_name: str
     event: GuestEventResponse | None
 
 
 class GuestClaimCreate(ContactInput):
-    counter_token: Token
+    venue_token: Token
 
 
 class GuestClaimResponse(CamelModel):

@@ -183,7 +183,7 @@ async def create_venue_for_account(db: AsyncSession, clerk_id: str) -> Venue:
     venue = await find_venue_by_clerk_id(db, clerk_id)
     if venue is not None:
         return venue
-    venue = Venue(clerk_id=clerk_id, name=NEW_VENUE_NAME, counter_token=new_token(TokenKind.COUNTER))
+    venue = Venue(clerk_id=clerk_id, name=NEW_VENUE_NAME, venue_token=new_token(TokenKind.VENUE))
     db.add(venue)
     await db.flush()
     return venue

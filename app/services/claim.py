@@ -25,12 +25,12 @@ from app.utils import contact
 from app.utils.errors import (
     ClaimNotFoundError,
     ClaimWrongStateError,
-    CounterNotFoundError,
     EventNotFoundError,
     EventNotOpenError,
     NoFreePositionError,
     PositionNotFoundError,
     PositionOccupiedError,
+    VenueNotFoundError,
 )
 from app.utils.tokens import TokenKind, new_token
 
@@ -203,10 +203,10 @@ async def cancel_claim(db: AsyncSession, venue: Venue, claim_id: uuid.UUID) -> C
 # ---------- Guest app ----------
 
 
-async def _venue_by_counter(db: AsyncSession, counter_token: str) -> Venue:
-    venue = await db.scalar(select(Venue).where(Venue.counter_token == counter_token))
+async def _venue_by_token(db: AsyncSession, venue_token: str) -> Venue:
+    venue = await db.scalar(select(Venue).where(Venue.venue_token == venue_token))
     if venue is None:
-        raise CounterNotFoundError()
+        raise VenueNotFoundError()
     return venue
 
 
@@ -232,15 +232,15 @@ async def _guest_claim(db: AsyncSession, guest_token: str) -> Claim:
     return claim
 
 
-async def get_counter(db: AsyncSession, counter_token: str) -> dict:
-    """Errors: CounterNotFoundError."""
-    venue = await _venue_by_counter(db, counter_token)
+async def get_venue(db: AsyncSession, venue_token: str) -> dict:
+    """Errors: VenueNotFoundError."""
+    venue = await _venue_by_token(db, venue_token)
     return {"venue_name": venue.name, "event": await find_open_event(db, venue.id)}
 
 
 async def create_guest_claim(db: AsyncSession, data: GuestClaimCreate) -> dict:
-    """A pending claim in the venue's open event. Errors: CounterNotFoundError, EventNotOpenError."""
-    venue = await _venue_by_counter(db, data.counter_token)
+    """A pending claim in the venue's open event. Errors: VenueNotFoundError, EventNotOpenError."""
+    venue = await _venue_by_token(db, data.venue_token)
     event = await find_open_event(db, venue.id)
     if event is None:
         raise EventNotOpenError()

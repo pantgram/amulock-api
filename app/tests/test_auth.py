@@ -53,8 +53,8 @@ class TestVenueProfile:
     async def test_guests_see_the_new_name(self, client, venue, venue_headers):
         await client.patch(f"{API}/venue/me", headers=venue_headers, json={"name": "Club Nox"})
 
-        counter = await client.get(f"{API}/guest/counters/{venue.counter_token}")
-        assert counter.json()["venueName"] == "Club Nox"
+        venue_page = await client.get(f"{API}/guest/venues/{venue.venue_token}")
+        assert venue_page.json()["venueName"] == "Club Nox"
 
     @pytest.mark.parametrize("name", ["", "   ", "x" * 121])
     async def test_invalid_name(self, client, venue_headers, name):

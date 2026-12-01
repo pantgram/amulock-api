@@ -92,7 +92,7 @@ async def create_venue(
     event_status: str | None = "open",
 ):
     """A venue linked to a fresh Clerk account, with positions and (by default) an open event."""
-    venue = Venue(name=name, clerk_id=f"user_{uuid.uuid4().hex}", counter_token=new_token(TokenKind.COUNTER))
+    venue = Venue(name=name, clerk_id=f"user_{uuid.uuid4().hex}", venue_token=new_token(TokenKind.VENUE))
     session.add(venue)
     await session.flush()
     for zone in zones:

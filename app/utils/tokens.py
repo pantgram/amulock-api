@@ -5,7 +5,7 @@ from enum import StrEnum
 
 
 class TokenKind(StrEnum):
-    COUNTER = "v"  # venues.counter_token: the permanent counter QR
+    VENUE = "v"  # venues.venue_token: the permanent venue QR
     CLAIM = "c"  # claims.guest_token: the guest's claim QR
 
 

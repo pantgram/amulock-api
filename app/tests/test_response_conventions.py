@@ -5,7 +5,7 @@ class TestCamelCaseResponses:
     async def test_venue_keys_are_camel_case(self, client, venue_headers):
         body = (await client.get(f"{API}/venue/me", headers=venue_headers)).json()
 
-        assert set(body) == {"id", "name", "counterToken"}
+        assert set(body) == {"id", "name", "venueToken"}
 
     async def test_contract_uses_camel_case(self, client):
         spec = (await client.get("/openapi.json")).json()
@@ -28,7 +28,7 @@ class TestContract:
 
         assert paths == {
             "/api/v1/health",
-            "/api/v1/guest/counters/{counter_token}",
+            "/api/v1/guest/venues/{venue_token}",
             "/api/v1/guest/claims",
             "/api/v1/guest/claims/{guest_token}",
             "/api/v1/guest/claims/{guest_token}/cancel",

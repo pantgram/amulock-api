@@ -73,8 +73,8 @@ class NotVenueAccountError(ForbiddenError):
         super().__init__(message)
 
 
-class CounterNotFoundError(NotFoundError):
-    def __init__(self, message: str = "Unknown counter QR"):
+class VenueNotFoundError(NotFoundError):
+    def __init__(self, message: str = "Unknown venue QR"):
         super().__init__(message)
 
 

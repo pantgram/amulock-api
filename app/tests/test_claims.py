@@ -161,29 +161,27 @@ class TestStaffClaims:
 
 class TestGuestClaims:
     async def _guest_claim(self, client, venue, **extra) -> dict:
-        response = await client.post(
-            f"{API}/guest/claims", json={"counterToken": venue.counter_token, **PHONE, **extra}
-        )
+        response = await client.post(f"{API}/guest/claims", json={"venueToken": venue.venue_token, **PHONE, **extra})
         assert response.status_code == 201, response.text
         return response.json()
 
-    async def test_counter(self, client, venue):
-        response = await client.get(f"{API}/guest/counters/{venue.counter_token}")
+    async def test_venue(self, client, venue):
+        response = await client.get(f"{API}/guest/venues/{venue.venue_token}")
 
         assert response.status_code == 200
         assert response.json()["venueName"] == "Demo Club" and response.json()["event"]["name"] == "Tonight"
 
-    async def test_counter_when_closed(self, client, session):
+    async def test_venue_when_closed(self, client, session):
         venue = await create_venue(session, event_status="draft")
 
-        response = await client.get(f"{API}/guest/counters/{venue.counter_token}")
+        response = await client.get(f"{API}/guest/venues/{venue.venue_token}")
 
         assert response.status_code == 200 and response.json()["event"] is None
 
-    async def test_unknown_counter(self, client):
-        response = await client.post(f"{API}/guest/claims", json={"counterToken": "v_" + "a" * 22, **PHONE})
+    async def test_unknown_venue(self, client):
+        response = await client.post(f"{API}/guest/claims", json={"venueToken": "v_" + "a" * 22, **PHONE})
 
-        assert response.status_code == 404 and response.json()["error"] == "CounterNotFoundError"
+        assert response.status_code == 404 and response.json()["error"] == "VenueNotFoundError"
 
     async def test_drop_off_and_pickup(self, client, venue, venue_headers):
         claim = await self._guest_claim(client, venue)
@@ -232,7 +230,7 @@ class TestGuestRateLimit:
         monkeypatch.setattr(limiter, "enabled", True)
         monkeypatch.setattr(settings, "guest_claim_rate_limit", "2/minute")
         limiter.reset()
-        body = {"counterToken": venue.counter_token, **PHONE}
+        body = {"venueToken": venue.venue_token, **PHONE}
 
         codes = [(await client.post(f"{API}/guest/claims", json=body)).status_code for _ in range(3)]
         limited = await client.post(f"{API}/guest/claims", json=body)

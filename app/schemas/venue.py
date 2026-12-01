@@ -12,11 +12,11 @@ MAX_POSITIONS_PER_REQUEST = 500
 class VenueResponse(CamelModel):
     id: uuid.UUID
     name: str
-    counter_token: Token = Field(description="Encode in the counter QR that guests scan.")
+    venue_token: Token = Field(description="Encode in the venue QR that guests scan.")
 
 
 class VenueUpdateRequest(CamelModel):
-    name: str = Field(min_length=1, max_length=120, description="Shown to guests on the counter and claim screens.")
+    name: str = Field(min_length=1, max_length=120, description="Shown to guests on the venue and claim screens.")
 
     @field_validator("name")
     @classmethod

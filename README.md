@@ -1,6 +1,6 @@
 # Amulock API
 
-REST API for Amulock, the digital cloakroom: the backend for the Guest app (claims opened from the counter QR) and the Venue app (events, positions, drop-off and pickup).
+REST API for Amulock, the digital cloakroom: the backend for the Guest app (claims opened from the venue QR) and the Venue app (events, positions, drop-off and pickup).
 
 Built with **FastAPI**, **SQLAlchemy 2.0 (async)** and **PostgreSQL**, with **Clerk** for Venue app sign-in. Packaged with [uv](https://docs.astral.sh/uv/), Dockerized, and covered by an async pytest suite.
 
@@ -8,7 +8,7 @@ Built with **FastAPI**, **SQLAlchemy 2.0 (async)** and **PostgreSQL**, with **Cl
 
 - **Events** — draft → open → closed; at most one open event per venue, with an optional offer shown to guests
 - **Positions** — the venue's numbered spots (`B-12`, or just `12`), created in ranges, activated or deactivated
-- **Claims** — guests open one from the counter QR (or staff create it), staff store it at the next free position and hand it back at pickup; closing an event marks leftovers as unclaimed
+- **Claims** — guests open one from the venue QR (or staff create it), staff store it at the next free position and hand it back at pickup; closing an event marks leftovers as unclaimed
 - **Guest contacts** — phone or email, encrypted at rest, searchable by keyed hash, only ever shown masked
 - **Venues** — one Clerk account per venue; every query is scoped to it
 - **Venue accounts** — created and removed by a Svix-signed Clerk webhook (`user.created`, `user.deleted`)
@@ -86,7 +86,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://amulock:amulock@localhost:5432/amulock_te
 | Method | Path | Auth |
 |---|---|---|
 | GET | `/api/v1/health` | — |
-| GET | `/api/v1/guest/counters/{counterToken}` | — |
+| GET | `/api/v1/guest/venues/{venueToken}` | — |
 | POST | `/api/v1/guest/claims` | — |
 | GET | `/api/v1/guest/claims/{guestToken}` | — |
 | POST | `/api/v1/guest/claims/{guestToken}/cancel` | — |
@@ -118,7 +118,7 @@ the level (`DEBUG`, `INFO`, ...).
 Every request gets an ID: the caller's `X-Request-ID` header if it is short and plain, otherwise a new one.
 It is returned in the `X-Request-ID` response header (also on 500s) and attached to every log line written
 while handling that request, so one request's lines can be found together. Each request also gets one
-access line (`GET /api/v1/health 200 1ms`), with guest and counter tokens masked (`c_***`).
+access line (`GET /api/v1/health 200 1ms`), with guest and venue tokens masked (`c_***`).
 
 ```json
 {"timestamp": "2026-11-29T14:59:25.401467+00:00", "level": "INFO", "logger": "amulock", "request_id": "3abd2175b7e149a798a5641cbfe61153", "message": "GET /api/v1/health 200 1ms"}

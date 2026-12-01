@@ -50,12 +50,12 @@ async def seed(clerk_id: str) -> None:
                 )
             )
         await db.commit()
-        venue_name, counter_token = venue.name, venue.counter_token
+        venue_name, venue_token = venue.name, venue.venue_token
     await engine.dispose()
 
     print(f"Seeded {venue_name}\n")
     print(f"Clerk user:     {clerk_id}")
-    print(f"Counter token:  {counter_token}")
+    print(f"Venue token:  {venue_token}")
     if has_positions:
         print("Positions:      already present, skipped")
     else:

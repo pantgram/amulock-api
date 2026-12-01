@@ -32,7 +32,7 @@ def verify_webhook(payload: bytes, headers: dict) -> dict:
 async def clerk_webhook(request: Request, db: DbSession):
     """Receive Clerk user lifecycle events for venue accounts (one Clerk account per venue).
 
-    ``user.created`` links the new account to a new, empty venue (counter token, no positions,
+    ``user.created`` links the new account to a new, empty venue (venue token, no positions,
     no events, placeholder name: the venue sets its name through the Venue endpoints).
     ``user.deleted`` removes the venue only if it never had an event; venues with claim
     history are kept (and logged) until contact retention exists. Handlers are idempotent

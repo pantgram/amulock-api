@@ -10,7 +10,7 @@ from app.config.logging_config import logger, request_id_var
 
 # An incoming ID (e.g. from the reverse proxy) is kept only if it's short and plain: it ends up in logs.
 SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-# Guest and counter tokens in paths are secrets (holding one opens that claim), so logs mask them.
+# Guest and venue tokens in paths are secrets (holding one opens that claim), so logs mask them.
 TOKEN_IN_PATH = re.compile(r"(?<=/)([vc])_[A-Za-z0-9_-]{22}(?=/|$)")  # a whole path segment
 
 

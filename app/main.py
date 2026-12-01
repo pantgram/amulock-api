@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
 
 openapi_tags = [
     {"name": "Health", "description": "Service health checks"},
-    {"name": "Guest", "description": "Guest app: claims opened from the counter QR (no auth)"},
+    {"name": "Guest", "description": "Guest app: claims opened from the venue QR (no auth)"},
     {"name": "Venue", "description": "Venue app: events, positions, drop-off and pickup (Clerk)"},
     {"name": "Webhooks", "description": "Clerk user lifecycle events (Svix-signed): venue account provisioning"},
 ]
