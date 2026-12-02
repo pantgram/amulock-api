@@ -1,6 +1,6 @@
 FROM python:3.13-slim AS runner
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -16,6 +16,11 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY . .
 RUN uv sync --frozen --no-dev
+
+# Run as an unprivileged user (numeric, so Kubernetes' runAsNonRoot can verify it). The code and
+# venv stay root-owned and read-only to it; bytecode was compiled above, so nothing needs writing.
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+USER 10001:10001
 
 EXPOSE 5000
 

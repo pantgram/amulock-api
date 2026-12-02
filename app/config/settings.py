@@ -13,8 +13,8 @@ class Settings(BaseSettings):
     # Logs go to stderr: "text" is readable (local), "json" is one object per line (production).
     log_format: Literal["json", "text"] = "text"
 
-    # Comma-separated browser origins allowed by CORS (Guest app, Venue app).
-    cors_origins: str = "http://localhost:5173,http://localhost:5174"
+    # Comma-separated browser origins allowed by CORS (Guest app, Venue app), scheme included.
+    cors_origins: str = "https://amulock-guest.aristealachana.workers.dev,http://localhost:5173,http://localhost:5174"
 
     clerk_secret_key: str
     # Optional PEM public key: networkless verification. Empty → JWKS fallback.
@@ -48,11 +48,22 @@ class Settings(BaseSettings):
     @computed_field
     @property
     def async_database_url(self) -> str:
-        # asyncpg rejects libpq-only query params (sslmode, ...); strip them.
+        """DATABASE_URL for SQLAlchemy + asyncpg, whatever form the provider gives it in.
+
+        - Scheme: postgres://, postgresql:// or postgresql+<driver>:// becomes postgresql+asyncpg://
+          (otherwise SQLAlchemy loads psycopg, which isn't installed).
+        - libpq's sslmode becomes asyncpg's ssl (same values), so sslmode=require still enforces TLS;
+          other libpq-only params, which asyncpg rejects, are dropped.
+        """
         parsed = urllib.parse.urlparse(self.database_url)
+        if parsed.scheme == "postgres" or parsed.scheme.split("+")[0] == "postgresql":
+            parsed = parsed._replace(scheme="postgresql+asyncpg")
         query = urllib.parse.parse_qs(parsed.query)
-        unsupported = {"sslmode", "channel_binding", "ssl", "sslrootcert", "sslcert", "sslkey"}
+        sslmode = query.pop("sslmode", None)
+        unsupported = {"channel_binding", "sslrootcert", "sslcert", "sslkey"}
         filtered = {k: v for k, v in query.items() if k not in unsupported}
+        if sslmode and "ssl" not in filtered:
+            filtered["ssl"] = sslmode
         return urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(filtered, doseq=True)))
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
