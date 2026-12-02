@@ -46,7 +46,7 @@ app.add_exception_handler(Exception, generic_error_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins="*",
+    allow_origins="amulock-guest.aristealachana.workers.dev",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
