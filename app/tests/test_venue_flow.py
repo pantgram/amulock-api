@@ -67,6 +67,17 @@ class TestEvents:
         assert response.status_code == 409
         assert response.json()["error"] == "EventWrongStateError"
 
+    async def test_name_is_trimmed_and_cannot_be_blank(self, client, venue_headers):
+        created = await client.post(f"{API}/venue/events", headers=venue_headers, json={**TONIGHT, "name": " Friday "})
+        blank = await client.post(f"{API}/venue/events", headers=venue_headers, json={**TONIGHT, "name": "   "})
+        renamed = await client.patch(
+            f"{API}/venue/events/{created.json()['id']}", headers=venue_headers, json={"name": "   "}
+        )
+
+        assert created.status_code == 201 and created.json()["name"] == "Friday"
+        assert blank.status_code == 422 and blank.json()["details"][0]["path"] == "name"
+        assert renamed.status_code == 422
+
     async def test_update(self, client, venue_headers):
         event_id = (await _current(client, venue_headers))["id"]
 

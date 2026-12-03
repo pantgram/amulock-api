@@ -89,7 +89,6 @@ TEST_DATABASE_URL=postgresql+asyncpg://amulock:amulock@localhost:5432/amulock_te
 | GET | `/api/v1/guest/venues/{venueToken}` | — |
 | POST | `/api/v1/guest/claims` | — |
 | GET | `/api/v1/guest/claims/{guestToken}` | — |
-| POST | `/api/v1/guest/claims/{guestToken}/cancel` | — |
 | GET, PATCH | `/api/v1/venue/me` | Clerk |
 | GET, POST | `/api/v1/venue/events` | Clerk |
 | GET | `/api/v1/venue/events/current` | Clerk |
@@ -102,7 +101,7 @@ TEST_DATABASE_URL=postgresql+asyncpg://amulock:amulock@localhost:5432/amulock_te
 | POST | `/api/v1/venue/claims/search` | Clerk |
 | GET | `/api/v1/venue/claims/by-token/{guestToken}` | Clerk |
 | GET | `/api/v1/venue/claims/{claimId}` | Clerk |
-| POST | `/api/v1/venue/claims/{claimId}/store`, `/collect`, `/cancel` | Clerk |
+| POST | `/api/v1/venue/claims/{claimId}/store`, `/collect` | Clerk |
 | POST | `/api/v1/webhooks/clerk` | Svix signature |
 
 The live OpenAPI spec is served at `/openapi.json` (docs at `/docs`).

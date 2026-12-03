@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 class Claim(Base):
     """One guest's right to collect their item(s) from one event.
 
-    pending → stored → collected; pending → cancelled; stored → unclaimed (event closed) → collected.
+    pending → stored → collected; stored → unclaimed (event closed) → collected.
+    Pending claims are deleted when the event closes (and, later, by a background task).
     """
 
     __tablename__ = "claims"

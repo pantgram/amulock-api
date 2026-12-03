@@ -89,10 +89,9 @@ class TestStaffClaims:
         assert collected.json()["status"] == "collected" and collected.json()["collectedAt"]
         assert again["position"]["label"] == "A-1"
 
-    @pytest.mark.parametrize("action", ["collect", "store"])
-    async def test_wrong_state(self, client, venue_headers, action):
-        claim = await _staff_claim(client, venue_headers)
-        await client.post(f"{API}/venue/claims/{claim['id']}/cancel", headers=venue_headers)
+    @pytest.mark.parametrize(("store", "action"), [(False, "collect"), (True, "store")])
+    async def test_wrong_state(self, client, venue_headers, store, action):
+        claim = await _staff_claim(client, venue_headers, store=store)
 
         response = await client.post(f"{API}/venue/claims/{claim['id']}/{action}", headers=venue_headers, json={})
 
@@ -120,7 +119,9 @@ class TestStaffClaims:
         await client.post(f"{API}/venue/events/{event_id}/close", headers=venue_headers)
 
         claims = (await client.get(f"{API}/venue/events/{event_id}/claims", headers=venue_headers)).json()
-        assert {c["id"]: c["status"] for c in claims} == {stored["id"]: "unclaimed", pending["id"]: "cancelled"}
+        assert {c["id"]: c["status"] for c in claims} == {stored["id"]: "unclaimed"}
+        gone = await client.get(f"{API}/venue/claims/{pending['id']}", headers=venue_headers)
+        assert gone.status_code == 404 and gone.json()["error"] == "ClaimNotFoundError"
         late = await client.post(f"{API}/venue/claims/{stored['id']}/collect", headers=venue_headers)
         assert late.status_code == 200 and late.json()["status"] == "collected"
 
@@ -152,7 +153,7 @@ class TestStaffClaims:
         other = await create_venue(session, name="Other Club")
         theirs = await _staff_claim(client, auth_headers_for(other))
 
-        for method, suffix in (("get", ""), ("post", "/cancel")):
+        for method, suffix in (("get", ""), ("post", "/collect")):
             response = await getattr(client, method)(
                 f"{API}/venue/claims/{theirs['id']}{suffix}", headers=venue_headers
             )
@@ -197,14 +198,14 @@ class TestGuestClaims:
         await client.post(f"{API}/venue/claims/{claim_id}/collect", headers=venue_headers)
         assert (await client.get(f"{API}/guest/claims/{claim['guestToken']}")).json()["status"] == "collected"
 
-    async def test_guest_cancels_before_drop_off(self, client, venue):
+    async def test_closing_the_event_deletes_a_pending_claim(self, client, venue, venue_headers):
         claim = await self._guest_claim(client, venue)
+        event_id = await _current_event_id(client, venue_headers)
 
-        response = await client.post(f"{API}/guest/claims/{claim['guestToken']}/cancel")
-        again = await client.post(f"{API}/guest/claims/{claim['guestToken']}/cancel")
+        await client.post(f"{API}/venue/events/{event_id}/close", headers=venue_headers)
 
-        assert response.status_code == 200 and response.json()["status"] == "cancelled"
-        assert again.status_code == 409 and again.json()["error"] == "ClaimWrongStateError"
+        response = await client.get(f"{API}/guest/claims/{claim['guestToken']}")
+        assert response.status_code == 404 and response.json()["error"] == "ClaimNotFoundError"
 
     async def test_unknown_claim(self, client):
         response = await client.get(f"{API}/guest/claims/c_{'b' * 22}")

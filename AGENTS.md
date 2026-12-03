@@ -43,7 +43,8 @@ In: Guest endpoints (no auth: venue QR, own claim) and Venue endpoints (Clerk: e
 - Enums are lowercase strings (`open`, `stored`) defined once in `app/models/enums.py` (`create_type=False`); mirror them as `Literal[...]` in `app/schemas/common.py`.
 - IDs are UUIDs (`uuid_pk()` in `app/models/base.py`: generated in Python, `gen_random_uuid()` as the DB default). Tokens (`v_...` venue, `c_...` guest claim) are random, never primary keys.
 - Guest contacts are normalized (`app/utils/contact.py`), stored Fernet-encrypted plus an HMAC-SHA256 lookup hash, both keyed from `CONTACT_SECRET_KEY`. Responses only ever carry a masked `contactHint`; search goes through `POST /venue/claims/search` so contacts stay out of URLs and logs.
-- Claim lifecycle (`app/services/claim.py`): `pending → stored → collected`, `pending → cancelled`; closing an event turns `stored` into `unclaimed` (still collectable) and cancels `pending`.
+- Claim lifecycle (`app/services/claim.py`): `pending → stored → collected`; closing an event turns `stored` into `unclaimed` (still collectable) and deletes `pending`. There is no cancel: pending claims left behind will be deleted by a background task (not built yet).
+- Event locking (`app/services/venue.py`): `close_event` locks the event `FOR UPDATE`; creating or storing a claim locks it `FOR SHARE` first (`find_open_event(lock=True)`, `_lock_event_of_claim`). Always lock the event before its claims, or it deadlocks with `close_event`. Races are tested on two real sessions in `test_concurrency.py`.
 
 ### camelCase contract
 
@@ -58,6 +59,7 @@ In: Guest endpoints (no auth: venue QR, own claim) and Venue endpoints (Clerk: e
 - One Clerk account per venue (`venues.clerk_id`), shared on its counter devices. `get_current_venue` maps the token's `sub` to the venue; an unlinked account is a 403 `NotVenueAccountError`.
 - Venue accounts are provisioned by the Clerk webhook (`POST /webhooks/clerk`, `app/api/v1/webhook.py`, Svix-signed with `CLERK_WEBHOOK_SECRET`; empty secret rejects everything): `user.created` creates an empty venue with the placeholder name `NEW_VENUE_NAME` (the venue sets its real name through the Venue endpoints; the webhook never touches names), `user.deleted` removes it only if it never had an event. Handlers are idempotent; tests sign real deliveries with `svix.Webhook.sign`.
 - Every Venue query filters by the current venue's id (claims through `events.venue_id`). One venue never sees another's data.
+- Ownership checks are plain functions in `app/dependencies/auth.py` (`verify_event_ownership`, `verify_position_ownership`, `verify_claim_ownership`, as in homidirect-api), called at the start of the services, never injected. Each returns the venue's row or raises its `NotFoundError` (a 404 for another venue's row too); `for_update=True` locks it (event before its claims). Lookups by something other than the id (claim by guest token, the open event) filter on `venue_id` in the service.
 - Guests have no accounts: the venue token opens a claim, and holding the guest token is the authorization for that claim. `POST /guest/claims` is rate limited per client IP (slowapi, `GUEST_CLAIM_RATE_LIMIT`; disabled in tests by an autouse fixture). Behind a proxy, uvicorn needs `FORWARDED_ALLOW_IPS` or every guest shares the proxy's IP.
 
 ### Domain rules the database enforces

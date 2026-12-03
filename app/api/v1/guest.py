@@ -37,9 +37,3 @@ async def create_claim(request: Request, data: GuestClaimCreate, db: DbSession):
 async def get_claim(guest_token: TokenPath, db: DbSession):
     """The guest's claim screen; poll it for status changes. Errors: ClaimNotFoundError."""
     return await claim_service.get_guest_claim(db, guest_token)
-
-
-@router.post("/claims/{guest_token}/cancel", response_model=GuestClaimResponse)
-async def cancel_claim(guest_token: TokenPath, db: DbSession):
-    """Cancel before drop-off. Errors: ClaimNotFoundError, ClaimWrongStateError."""
-    return await claim_service.cancel_guest_claim(db, guest_token)

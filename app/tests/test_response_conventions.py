@@ -31,7 +31,6 @@ class TestContract:
             "/api/v1/guest/venues/{venue_token}",
             "/api/v1/guest/claims",
             "/api/v1/guest/claims/{guest_token}",
-            "/api/v1/guest/claims/{guest_token}/cancel",
             "/api/v1/venue/me",
             "/api/v1/venue/events",
             "/api/v1/venue/events/current",
@@ -47,7 +46,6 @@ class TestContract:
             "/api/v1/venue/claims/{claim_id}",
             "/api/v1/venue/claims/{claim_id}/store",
             "/api/v1/venue/claims/{claim_id}/collect",
-            "/api/v1/venue/claims/{claim_id}/cancel",
             "/api/v1/webhooks/clerk",
         }
 

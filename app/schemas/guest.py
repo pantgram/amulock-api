@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from pydantic import Field
+
 from app.schemas.base import CamelModel
 from app.schemas.common import ClaimStatus, ContactInput, Token
 
@@ -19,6 +21,7 @@ class GuestVenueResponse(CamelModel):
 
 class GuestClaimCreate(ContactInput):
     venue_token: Token
+    note: str | None = Field(None, max_length=500)
 
 
 class GuestClaimResponse(CamelModel):

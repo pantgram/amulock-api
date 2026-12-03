@@ -68,12 +68,7 @@ async def get_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
 
 
 @router.patch("/events/{event_id}", response_model=EventResponse)
-async def update_event(
-    event_id: uuid.UUID,
-    data: EventUpdateRequest,
-    venue: CurrentVenue,
-    db: DbSession,
-):
+async def update_event(event_id: uuid.UUID, data: EventUpdateRequest, venue: CurrentVenue, db: DbSession):
     """Errors: EventNotFoundError, EventWrongStateError (closed)."""
     return await venue_service.update_event(db, venue, event_id, data)
 
@@ -86,7 +81,7 @@ async def open_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
 
 @router.post("/events/{event_id}/close", response_model=EventResponse)
 async def close_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
-    """Close the cloakroom: stored claims become unclaimed, pending ones are cancelled.
+    """Close the cloakroom: stored claims become unclaimed, pending ones are deleted.
 
     Errors: EventNotFoundError, EventNotOpenError.
     """
@@ -183,9 +178,3 @@ async def store_claim(
 async def collect_claim(claim_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     """Pickup: stored or unclaimed → collected. Errors: ClaimNotFoundError, ClaimWrongStateError."""
     return await claim_service.collect_claim(db, venue, claim_id)
-
-
-@router.post("/claims/{claim_id}/cancel", response_model=ClaimResponse)
-async def cancel_claim(claim_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
-    """pending → cancelled. Errors: ClaimNotFoundError, ClaimWrongStateError."""
-    return await claim_service.cancel_claim(db, venue, claim_id)

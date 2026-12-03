@@ -8,7 +8,7 @@ from app.utils.tokens import TOKEN_PATTERN
 
 # Mirrors app/models/enums.py.
 EventStatus = Literal["draft", "open", "closed"]
-ClaimStatus = Literal["pending", "stored", "collected", "unclaimed", "cancelled"]
+ClaimStatus = Literal["pending", "stored", "collected", "unclaimed"]
 ContactType = Literal["phone", "email"]
 ClaimSource = Literal["guest", "staff"]
 

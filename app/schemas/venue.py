@@ -15,16 +15,20 @@ class VenueResponse(CamelModel):
     venue_token: Token = Field(description="Encode in the venue QR that guests scan.")
 
 
+def _strip_name(value: str | None) -> str | None:
+    """Names are stored trimmed and can't be blank (min_length alone lets "   " through)."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        raise ValueError("Name can't be blank")
+    return value
+
+
 class VenueUpdateRequest(CamelModel):
     name: str = Field(min_length=1, max_length=120, description="Shown to guests on the venue and claim screens.")
 
-    @field_validator("name")
-    @classmethod
-    def _strip(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Name can't be blank")
-        return value
+    _name = field_validator("name")(_strip_name)
 
 
 # ---------- events ----------
@@ -39,6 +43,7 @@ class EventCreateRequest(CamelModel):
     starts_at: AwareDatetime
     offer_text: str | None = Field(None, max_length=500, description="Shown to guests, e.g. a drinks offer.")
 
+    _name = field_validator("name")(_strip_name)
     _utc = field_validator("starts_at")(_to_utc)
 
 
@@ -49,6 +54,7 @@ class EventUpdateRequest(CamelModel):
     starts_at: AwareDatetime | None = None
     offer_text: str | None = Field(None, max_length=500)
 
+    _name = field_validator("name")(_strip_name)
     _utc = field_validator("starts_at")(_to_utc)
 
 

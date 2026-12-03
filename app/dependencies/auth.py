@@ -8,8 +8,11 @@ from sqlalchemy import select
 from app.config.database import DbSession
 from app.config.logging_config import logger
 from app.config.settings import settings
-from app.models.venue import Venue
-from app.utils.errors import NotVenueAccountError, UnauthorizedError
+from app.models import Venue
+from app.utils.errors import (
+    NotVenueAccountError,
+    UnauthorizedError,
+)
 
 bearer_scheme = HTTPBearer(auto_error=False, description="Clerk session token")
 
@@ -61,3 +64,5 @@ async def get_current_venue(
 
 
 CurrentVenue = Annotated[Venue, Depends(get_current_venue)]
+
+
