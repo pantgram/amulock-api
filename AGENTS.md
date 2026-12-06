@@ -24,7 +24,7 @@ There is no CI yet: run ruff (`check` and `format --check`) and pytest locally b
 ## Environment gotchas
 
 - `app/config/settings.py` loads `.env` from the **current working directory**. Environment variables take priority over the file.
-- Required settings with no default: `DATABASE_URL`, `CLERK_SECRET_KEY`, `CONTACT_SECRET_KEY`. Alembic and the app import `settings` at module load, so anything touching `app.*` fails without them.
+- Required settings with no default: `DATABASE_URL`, `CLERK_SECRET_KEY`, `CLERK_JWT_KEY`, `CLERK_WEBHOOK_SECRET`, `CONTACT_SECRET_KEY`. `CLERK_JWT_KEY` and `CLERK_WEBHOOK_SECRET` may be empty: an empty JWT key falls back to JWKS, an empty webhook secret rejects every delivery. Alembic and the app import `settings` at module load, so anything touching `app.*` fails without them.
 - Logs go to stderr. `LOG_FORMAT` is `text` (default) or `json` (set in the Dockerfile); `LOG_LEVEL` is uppercase (`INFO`, ...). An invalid value fails at startup.
 - `settings.async_database_url` strips libpq-only query params (`sslmode`, ...) from `DATABASE_URL` for asyncpg; use it, not `database_url`, for engines.
 
@@ -55,7 +55,7 @@ In: Guest endpoints (no auth: venue QR, own claim) and Venue endpoints (Clerk: e
 
 ### Auth (Clerk)
 
-- Session tokens verified by `authenticate_clerk_request` in `app/dependencies/auth.py` — a thin wrapper around the `clerk-backend-api` SDK's `authenticate_request` (`accepts_token=["session_token"]`, `azp` allowlist via `CLERK_AUTHORIZED_PARTIES`, optional networkless verification via `CLERK_JWT_KEY`).
+- Session tokens verified by `authenticate_clerk_request` in `app/dependencies/auth.py` — a thin wrapper around the `clerk-backend-api` SDK's `authenticate_request_async`, awaited, so a JWKS fetch can't block the event loop (`accepts_token=["session_token"]`, `azp` allowlist via `CLERK_AUTHORIZED_PARTIES`, optional networkless verification via `CLERK_JWT_KEY`).
 - One Clerk account per venue (`venues.clerk_id`), shared on its counter devices. `get_current_venue` maps the token's `sub` to the venue; an unlinked account is a 403 `NotVenueAccountError`.
 - Venue accounts are provisioned by the Clerk webhook (`POST /webhooks/clerk`, `app/api/v1/webhook.py`, Svix-signed with `CLERK_WEBHOOK_SECRET`; empty secret rejects everything): `user.created` creates an empty venue with the placeholder name `NEW_VENUE_NAME` (the venue sets its real name through the Venue endpoints; the webhook never touches names), `user.deleted` removes it only if it never had an event. Handlers are idempotent; tests sign real deliveries with `svix.Webhook.sign`.
 - Every Venue query filters by the current venue's id (claims through `events.venue_id`). One venue never sees another's data.
@@ -73,7 +73,7 @@ In: Guest endpoints (no auth: venue QR, own claim) and Venue endpoints (Clerk: e
 - `conftest.py` injects fake env vars **before** importing the app, using `os.environ.setdefault` — real exported env vars leak into tests.
 - Tests run on Postgres: the `db-test` service in `docker-compose.yml` (`docker compose up -d db-test`), or any database set in `TEST_DATABASE_URL` (default `postgresql+asyncpg://amulock:amulock@localhost:5433/amulock_test`). The database name must end in `_test`: the schema is rebuilt once per session (`create_all`, not Alembic) and every table is truncated after each test. If the database is unreachable, pytest exits at once with a hint.
 - The `amulock` logger doesn't propagate to the root logger, so `caplog` can't see its records; attach a handler to it instead (see the `log_lines` fixture in `test_logging.py`).
-- Clerk verification is replaced with HS256 test tokens (`sub="user_<hex>"`). Use `make_test_token`, `create_venue`, `auth_headers_for`, and the `venue`/`venue_headers` fixtures.
+- The SDK's `authenticate_request_async` call is replaced with a double that accepts HS256 test tokens (`sub="user_<hex>"`), so the app's `authenticate_clerk_request` wrapper runs for real in every test. Use `make_test_token`, `create_venue`, `auth_headers_for`, and the `venue`/`venue_headers` fixtures. `TestRealClerkVerification` in `test_auth.py` covers the real SDK, offline (PEM key generated in the test).
 
 ## Alembic
 

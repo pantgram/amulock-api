@@ -9,7 +9,7 @@ from app.config.database import DbSession
 from app.config.limiter import limiter
 from app.config.settings import settings
 from app.schemas.guest import GuestClaimCreate, GuestClaimResponse, GuestVenueResponse
-from app.services import claim as claim_service
+from app.services import guest as guest_service
 from app.utils.tokens import TOKEN_PATTERN
 
 router = APIRouter(prefix="/guest", tags=["Guest"])
@@ -20,7 +20,7 @@ TokenPath = Annotated[str, Path(pattern=TOKEN_PATTERN)]
 @router.get("/venues/{venue_token}", response_model=GuestVenueResponse)
 async def get_venue(venue_token: TokenPath, db: DbSession):
     """What the venue QR opens: the venue and its open event, if any. Errors: VenueNotFoundError."""
-    return await claim_service.get_venue(db, venue_token)
+    return await guest_service.get_venue(db, venue_token)
 
 
 @router.post("/claims", response_model=GuestClaimResponse, status_code=status.HTTP_201_CREATED)
@@ -30,10 +30,10 @@ async def create_claim(request: Request, data: GuestClaimCreate, db: DbSession):
 
     Errors: VenueNotFoundError, EventNotOpenError.
     """
-    return await claim_service.create_guest_claim(db, data)
+    return await guest_service.create_guest_claim(db, data)
 
 
 @router.get("/claims/{guest_token}", response_model=GuestClaimResponse)
 async def get_claim(guest_token: TokenPath, db: DbSession):
     """The guest's claim screen; poll it for status changes. Errors: ClaimNotFoundError."""
-    return await claim_service.get_guest_claim(db, guest_token)
+    return await guest_service.get_guest_claim(db, guest_token)

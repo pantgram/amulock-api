@@ -14,6 +14,7 @@ from app.models import Claim, Position, Venue
 from app.schemas.guest import GuestClaimCreate
 from app.schemas.venue import ClaimCreateRequest, EventCreateRequest, PositionCreateRequest
 from app.services import claim as claim_service
+from app.services import guest as guest_service
 from app.services import venue as venue_service
 from app.tests.conftest import create_venue
 from app.utils.errors import EventAlreadyOpenError, EventNotOpenError, PositionAlreadyExistsError
@@ -64,7 +65,7 @@ async def test_a_new_claim_waits_for_a_close_in_flight(session_factory, open_eve
 
     async with session_factory() as close_db, session_factory() as create_db:
         await venue_service.close_event(close_db, venue, event.id)  # not committed yet
-        creating = asyncio.create_task(claim_service.create_guest_claim(create_db, data))
+        creating = asyncio.create_task(guest_service.create_guest_claim(create_db, data))
         await asyncio.sleep(BLOCK_CHECK_SECONDS)
         assert not creating.done(), "a new claim must wait for the close"
 

@@ -10,6 +10,7 @@ _TEST_ENV = {
     "CLERK_SECRET_KEY": "sk_test_dummy_secret_key",
     "CLERK_JWT_KEY": "",
     "CLERK_AUTHORIZED_PARTIES": "",
+    "CLERK_WEBHOOK_SECRET": "",
     "CONTACT_SECRET_KEY": "test-contact-secret",
     "NODE_ENV": "test",
     "CORS_ORIGINS": "http://localhost:5173,https://guest.example.com",
@@ -21,6 +22,7 @@ import asyncio
 
 import jwt as pyjwt
 import pytest
+from clerk_backend_api.security import AuthStatus, RequestState
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -34,8 +36,8 @@ from app.utils.tokens import TokenKind, new_token
 
 API = "/api/v1"
 
-# Secret used to sign Clerk-shaped test tokens. The real Clerk verifier in
-# app.dependencies.auth is replaced (see mock_clerk_auth): no network, SDK or keys needed.
+# Secret used to sign Clerk-shaped test tokens. The SDK call the app's wrapper makes is replaced
+# (see mock_clerk_auth), so authenticate_clerk_request itself runs for real: no network or keys needed.
 TEST_AUTH_SECRET = "test-clerk-auth-secret-0123456789abcdef"
 
 
@@ -54,21 +56,25 @@ def make_test_token(sub: str, expires_in: int = 3600) -> str:
     return pyjwt.encode(claims, TEST_AUTH_SECRET, algorithm="HS256")
 
 
-def _fake_authenticate_clerk_request(request) -> dict:
-    from app.utils.errors import UnauthorizedError
+async def _fake_authenticate_request_async(request, options) -> RequestState:
+    """Stands in for the SDK's authenticate_request_async: the same contract, no network.
+    Accepts the HS256 test tokens of make_test_token."""
 
-    bearer = request.headers.get("Authorization")
-    if not bearer or not bearer.startswith("Bearer "):
-        raise UnauthorizedError("Unauthorized")
+    bearer = request.headers.get("Authorization", "")
+    if not bearer.startswith("Bearer "):
+        return RequestState(status=AuthStatus.SIGNED_OUT)
+    token = bearer.removeprefix("Bearer ")
     try:
-        return pyjwt.decode(bearer.removeprefix("Bearer "), TEST_AUTH_SECRET, algorithms=["HS256"])
+        payload = pyjwt.decode(token, TEST_AUTH_SECRET, algorithms=["HS256"])
     except pyjwt.PyJWTError:
-        raise UnauthorizedError("Unauthorized")
+        return RequestState(status=AuthStatus.SIGNED_OUT)
+    return RequestState(status=AuthStatus.SIGNED_IN, token=token, payload=payload)
 
 
 @pytest.fixture(autouse=True)
 def mock_clerk_auth(monkeypatch):
-    monkeypatch.setattr("app.dependencies.auth.authenticate_clerk_request", _fake_authenticate_clerk_request)
+    # One level below the app's wrapper, so authenticate_clerk_request itself is exercised by every test.
+    monkeypatch.setattr("app.dependencies.auth.authenticate_request_async", _fake_authenticate_request_async)
 
 
 @pytest.fixture(autouse=True)

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from clerk_backend_api import AuthenticateRequestOptions, authenticate_request
+from clerk_backend_api import AuthenticateRequestOptions, authenticate_request_async
 from fastapi import Depends, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
@@ -17,7 +17,7 @@ from app.utils.errors import (
 bearer_scheme = HTTPBearer(auto_error=False, description="Clerk session token")
 
 
-def authenticate_clerk_request(request: Request) -> dict:
+async def authenticate_clerk_request(request: Request) -> dict:
     """Verify the Clerk session token on the request and return its claims.
 
     Thin wrapper around the clerk-backend-api SDK, which reads the
@@ -25,7 +25,7 @@ def authenticate_clerk_request(request: Request) -> dict:
     enables networkless verification; omitted, the SDK falls back to JWKS.
     ``authorized_parties`` is the ``azp`` allowlist.
     """
-    state = authenticate_request(
+    state = await authenticate_request_async(
         request,
         AuthenticateRequestOptions(
             secret_key=settings.clerk_secret_key,
@@ -50,7 +50,7 @@ async def get_current_venue(
 
     One Clerk account per venue for now (venues.clerk_id); staff accounts come later.
     """
-    payload = authenticate_clerk_request(request)
+    payload = await authenticate_clerk_request(request)
     clerk_id = payload.get("sub")
     if not clerk_id:
         raise UnauthorizedError("Unauthorized")
@@ -64,5 +64,3 @@ async def get_current_venue(
 
 
 CurrentVenue = Annotated[Venue, Depends(get_current_venue)]
-
-

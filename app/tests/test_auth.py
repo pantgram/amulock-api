@@ -1,5 +1,9 @@
+from datetime import datetime, timezone
+
+import jwt as pyjwt
 import pytest
 
+from app.config.settings import settings
 from app.tests.conftest import API, make_test_token
 
 
@@ -67,3 +71,68 @@ class TestVenueProfile:
         response = await client.patch(f"{API}/venue/me", json={"name": "Club Nox"})
 
         assert response.status_code == 401
+
+
+def _rs256(signing_key, sub, azp="http://localhost:5174", expires_in=3600) -> str:
+    """A Clerk-shaped session token, signed the way Clerk signs real ones."""
+    now = int(datetime.now(timezone.utc).timestamp())
+    claims = {"sub": sub, "azp": azp, "iat": now, "nbf": now, "exp": now + expires_in}
+    return pyjwt.encode(claims, signing_key, algorithm="RS256")
+
+
+class TestRealClerkVerification:
+    """The real authenticate_clerk_request and the real Clerk SDK, offline."""
+
+    @pytest.fixture
+    def clerk(self, monkeypatch, mock_clerk_auth):
+        """Undo the SDK double and configure a PEM key generated here. Returns the venue's key and a forger's."""
+        from clerk_backend_api.security import authenticate_request_async, verifytoken
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        monkeypatch.setattr("app.dependencies.auth.authenticate_request_async", authenticate_request_async)
+
+        # A PEM key keeps the SDK offline. Both fetches are closed too: the async SDK path only ever calls
+        # _fetch_jwks_async, so this makes sure the suite can never reach Clerk.
+        monkeypatch.setattr(verifytoken, "_fetch_jwks", lambda options: pytest.fail("the test tried to fetch JWKS"))
+
+        async def no_fetch_async(options):
+            pytest.fail("the test tried to fetch JWKS")
+
+        monkeypatch.setattr(verifytoken, "_fetch_jwks_async", no_fetch_async)
+
+        def generate():
+            return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+        key, forger = generate(), generate()
+        public_pem = key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        # One line, as the Clerk dashboard copies it.
+        monkeypatch.setattr(settings, "clerk_jwt_key", "".join(public_pem.decode().splitlines()))
+        return key, forger
+
+    async def test_a_token_signed_by_clerk_is_accepted(self, client, venue, clerk):
+        key, _ = clerk
+        headers = {"Authorization": f"Bearer {_rs256(key, venue.clerk_id)}"}
+
+        response = await client.get(f"{API}/venue/me", headers=headers)
+
+        assert response.status_code == 200 and response.json()["id"] == str(venue.id)
+
+    async def test_a_forged_signature_is_401(self, client, venue, clerk):
+        _, forger = clerk
+        headers = {"Authorization": f"Bearer {_rs256(forger, venue.clerk_id)}"}
+
+        response = await client.get(f"{API}/venue/me", headers=headers)
+
+        assert response.status_code == 401 and response.json()["error"] == "UnauthorizedError"
+
+    async def test_an_origin_outside_the_allowlist_is_401(self, client, venue, clerk, monkeypatch):
+        key, _ = clerk
+        monkeypatch.setattr(settings, "clerk_authorized_parties", "https://venue.example.com")
+        token = _rs256(key, venue.clerk_id, azp="https://evil.example")
+
+        response = await client.get(f"{API}/venue/me", headers={"Authorization": f"Bearer {token}"})
+
+        assert response.status_code == 401 and response.json()["error"] == "UnauthorizedError"
