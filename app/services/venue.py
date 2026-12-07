@@ -35,7 +35,6 @@ def _violates(exc: IntegrityError, constraint: str) -> bool:
 async def update_venue(db: AsyncSession, venue: Venue, data: VenueUpdateRequest) -> Venue:
     venue.name = data.name
     await db.flush()
-    await db.refresh(venue)
     return venue
 
 
@@ -167,7 +166,7 @@ async def create_positions(db: AsyncSession, venue: Venue, data: PositionCreateR
     if taken:
         label = f"{data.zone}-{taken[0]}" if data.zone else str(taken[0])
         raise PositionAlreadyExistsError(f"Position {label} already exists")
-    positions = [Position(venue_id=venue.id, zone=data.zone, number=n) for n in numbers]
+    positions = [Position(venue_id=venue.id, zone=data.zone, number=n, is_active=True) for n in numbers]
     db.add_all(positions)
     try:
         await db.flush()
@@ -176,8 +175,6 @@ async def create_positions(db: AsyncSession, venue: Venue, data: PositionCreateR
         if _violates(exc, "positions_venue_id_zone_number_key"):
             raise PositionAlreadyExistsError()
         raise
-    for position in positions:
-        await db.refresh(position)
     return positions
 
 

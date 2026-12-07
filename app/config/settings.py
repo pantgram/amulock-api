@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # network share one public IP, so keep it high enough for a busy door; it only stops floods.
     # Behind a reverse proxy, set FORWARDED_ALLOW_IPS (read by uvicorn) so the real client IP is used.
     guest_claim_rate_limit: str = "120/minute"
+    # Per client IP on the two guest GETs (venue QR scan, claim polling). Higher than the write limit:
+    # guests polling their claim screen behind one NAT (the venue's Wi-Fi) share this budget.
+    guest_read_rate_limit: str = "600/minute"
 
     @computed_field
     @property
