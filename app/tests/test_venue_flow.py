@@ -99,6 +99,18 @@ class TestEvents:
 
         assert [e["name"] for e in events] == ["Friday", "Tonight"]
 
+    async def test_list_order_is_stable_for_equal_starts_at(self, client, venue_headers):
+        current = await _current(client, venue_headers)
+        await client.post(
+            f"{API}/venue/events", headers=venue_headers, json={"name": "Same start", "startsAt": current["startsAt"]}
+        )
+
+        first = (await client.get(f"{API}/venue/events", headers=venue_headers)).json()
+        second = (await client.get(f"{API}/venue/events", headers=venue_headers)).json()
+
+        assert len(first) == 2 and first[0]["startsAt"] == first[1]["startsAt"]
+        assert [e["id"] for e in second] == [e["id"] for e in first]
+
     async def test_another_venues_event_is_hidden(self, client, session, venue_headers):
         other = await create_venue(session, name="Other Club")
         theirs = await _current(client, auth_headers_for(other))

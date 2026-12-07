@@ -65,8 +65,8 @@ async def get_current_event(db: AsyncSession, venue: Venue) -> Event:
 
 
 async def list_events(db: AsyncSession, venue: Venue) -> list[Event]:
-    """Newest first."""
-    rows = await db.scalars(select(Event).where(Event.venue_id == venue.id).order_by(Event.starts_at.desc()))
+    """Newest first; id breaks ties so the order is stable."""
+    rows = await db.scalars(select(Event).where(Event.venue_id == venue.id).order_by(Event.starts_at.desc(), Event.id))
     return list(rows.all())
 
 
