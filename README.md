@@ -81,6 +81,15 @@ Tests run on Postgres with fake Clerk tokens, so no Clerk keys are needed. To us
 TEST_DATABASE_URL=postgresql+asyncpg://amulock:amulock@localhost:5432/amulock_test uv run pytest
 ```
 
+### Production
+
+Set every variable explicitly in production (`NODE_ENV="production"`): `DATABASE_URL`, `CORS_ORIGINS`,
+`CLERK_SECRET_KEY`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SECRET`, `CONTACT_SECRET_KEY`, and
+`FORWARDED_ALLOW_IPS` behind a reverse proxy. Everything fails closed — missing required vars stop the
+boot, and the development CORS/`azp` defaults reject every browser origin and Clerk token — so a deploy
+on the defaults looks like an outage. The API logs a startup warning for each development default it
+still sees in production.
+
 ## API
 
 | Method | Path | Auth |

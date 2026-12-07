@@ -24,6 +24,8 @@ from app.utils.errors import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    for warning in settings.production_setup_warnings():
+        logger.warning(warning)
     logger.info("Application startup")
     yield
     logger.info("Application shutdown")
