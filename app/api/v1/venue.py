@@ -132,6 +132,8 @@ async def update_position(
 async def create_claim(data: ClaimCreateRequest, venue: CurrentVenue, db: DbSession):
     """Create a claim for a guest at the counter (source "staff"), optionally storing it right away.
 
+    positionId implies storing: the claim is stored there immediately.
+
     Errors: EventNotOpenError; with store: PositionNotFoundError, PositionOccupiedError, NoFreePositionError.
     """
     return await claim_service.create_staff_claim(db, venue, data)
