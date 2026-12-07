@@ -22,9 +22,9 @@ def webhook_secret(monkeypatch):
     monkeypatch.setattr(settings, "clerk_webhook_secret", SECRET)
 
 
-def signed(event: dict, secret: str = SECRET) -> dict:
-    """Request kwargs for a Clerk delivery signed the way Svix does it."""
-    body = json.dumps(event)
+def signed(event: dict | bytes, secret: str = SECRET) -> dict:
+    """Request kwargs for a Clerk delivery signed the way Svix does it (a bytes body is signed as-is)."""
+    body = event if isinstance(event, bytes) else json.dumps(event)
     msg_id = f"msg_{uuid.uuid4().hex}"
     now = datetime.now(timezone.utc)
     headers = {
@@ -130,3 +130,19 @@ class TestOtherEvents:
 
         assert response.status_code == 200
         assert response.json() == {"received": True}
+
+
+class TestMalformedPayloads:
+    async def test_non_object_payload_is_acknowledged_and_ignored(self, client, session):
+        response = await client.post(URL, **signed(b"[]"))
+
+        assert response.status_code == 200
+        assert response.json() == {"received": True}
+        assert (await session.scalar(select(Venue))) is None
+
+    async def test_non_object_data_is_ignored(self, client, session):
+        response = await client.post(URL, **signed({"type": "user.created", "data": [1]}))
+
+        assert response.status_code == 200
+        assert response.json() == {"received": True}
+        assert (await session.scalar(select(Venue))) is None
