@@ -12,7 +12,7 @@ Built with **FastAPI**, **SQLAlchemy 2.0 (async)** and **PostgreSQL**, with **Cl
 - **Guest contacts** — phone or email, encrypted at rest, searchable by keyed hash, only ever shown masked
 - **Venues** — one Clerk account per venue; every query is scoped to it
 - **Venue accounts** — created and removed by a Svix-signed Clerk webhook (`user.created`, `user.deleted`)
-- **Cross-cutting** — camelCase JSON, consistent `{"error", "message"}` errors, CORS, rate-limited guest writes, request IDs and JSON logs
+- **Cross-cutting** — camelCase JSON, consistent `{"error", "message"}` errors, CORS, rate-limited guest endpoints (writes 120/min, reads 600/min per client IP), request IDs and JSON logs
 
 Out of scope for now: staff users and roles, an Admin app, plans and billing, notifications.
 
@@ -142,7 +142,7 @@ app/
   middleware/      request ID + access log
   models/          venues, positions, events, claims (+ enums)
   schemas/         CamelModel request/response models
-  services/        business logic (venue: events + positions; claim)
+  services/        business logic: venue (venue, events, positions), claim (lifecycle), guest (guest app), ownership (scoping/locking helpers)
   utils/           errors, tokens, contact encryption/hashing
   tests/           pytest suite (Postgres)
 alembic/           migrations
