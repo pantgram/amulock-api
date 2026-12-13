@@ -36,7 +36,8 @@ async def clerk_webhook(request: Request, db: DbSession):
     no events, placeholder name: the venue sets its name through the Venue endpoints).
     ``user.deleted`` removes the venue only if it never had an event; venues with claim
     history are kept (and logged) until contact retention exists. Handlers are idempotent
-    (Clerk redelivers), every verified event is answered 200 and unknown types are ignored.
+    (Clerk redelivers), every verified delivery is answered 200; unknown types and
+    payloads that aren't JSON objects are ignored.
     """
     payload = await request.body()
     try:
@@ -45,8 +46,16 @@ async def clerk_webhook(request: Request, db: DbSession):
         logger.error("Webhook rejected: invalid or missing Svix signature")
         raise ValidationError("Invalid webhook signature")
 
+    # Only Clerk can send a signed non-object payload, but any JSON scalar/list would crash
+    # event.get below (a masked 500, retried forever): acknowledge and drop it instead.
+    if not isinstance(event, dict):
+        logger.warning("Webhook ignored: payload is not a JSON object")
+        return WebhookAckResponse()
+
     event_type = event.get("type")
-    data = event.get("data") or {}
+    data = event.get("data")
+    if not isinstance(data, dict):
+        data = {}
     clerk_id = data.get("id")
 
     if not event_type or not clerk_id:

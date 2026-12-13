@@ -35,7 +35,6 @@ def _violates(exc: IntegrityError, constraint: str) -> bool:
 async def update_venue(db: AsyncSession, venue: Venue, data: VenueUpdateRequest) -> Venue:
     venue.name = data.name
     await db.flush()
-    await db.refresh(venue)
     return venue
 
 
@@ -66,8 +65,8 @@ async def get_current_event(db: AsyncSession, venue: Venue) -> Event:
 
 
 async def list_events(db: AsyncSession, venue: Venue) -> list[Event]:
-    """Newest first."""
-    rows = await db.scalars(select(Event).where(Event.venue_id == venue.id).order_by(Event.starts_at.desc()))
+    """Newest first; id breaks ties so the order is stable."""
+    rows = await db.scalars(select(Event).where(Event.venue_id == venue.id).order_by(Event.starts_at.desc(), Event.id))
     return list(rows.all())
 
 
@@ -167,7 +166,7 @@ async def create_positions(db: AsyncSession, venue: Venue, data: PositionCreateR
     if taken:
         label = f"{data.zone}-{taken[0]}" if data.zone else str(taken[0])
         raise PositionAlreadyExistsError(f"Position {label} already exists")
-    positions = [Position(venue_id=venue.id, zone=data.zone, number=n) for n in numbers]
+    positions = [Position(venue_id=venue.id, zone=data.zone, number=n, is_active=True) for n in numbers]
     db.add_all(positions)
     try:
         await db.flush()
@@ -176,8 +175,6 @@ async def create_positions(db: AsyncSession, venue: Venue, data: PositionCreateR
         if _violates(exc, "positions_venue_id_zone_number_key"):
             raise PositionAlreadyExistsError()
         raise
-    for position in positions:
-        await db.refresh(position)
     return positions
 
 

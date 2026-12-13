@@ -12,7 +12,7 @@ Built with **FastAPI**, **SQLAlchemy 2.0 (async)** and **PostgreSQL**, with **Cl
 - **Guest contacts** — phone or email, encrypted at rest, searchable by keyed hash, only ever shown masked
 - **Venues** — one Clerk account per venue; every query is scoped to it
 - **Venue accounts** — created and removed by a Svix-signed Clerk webhook (`user.created`, `user.deleted`)
-- **Cross-cutting** — camelCase JSON, consistent `{"error", "message"}` errors, CORS, rate-limited guest writes, request IDs and JSON logs
+- **Cross-cutting** — camelCase JSON, consistent `{"error", "message"}` errors, CORS, rate-limited guest endpoints (writes 120/min, reads 600/min per client IP), request IDs and JSON logs
 
 Out of scope for now: staff users and roles, an Admin app, plans and billing, notifications.
 
@@ -81,6 +81,15 @@ Tests run on Postgres with fake Clerk tokens, so no Clerk keys are needed. To us
 TEST_DATABASE_URL=postgresql+asyncpg://amulock:amulock@localhost:5432/amulock_test uv run pytest
 ```
 
+### Production
+
+Set every variable explicitly in production (`NODE_ENV="production"`): `DATABASE_URL`, `CORS_ORIGINS`,
+`CLERK_SECRET_KEY`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SECRET`, `CONTACT_SECRET_KEY`, and
+`FORWARDED_ALLOW_IPS` behind a reverse proxy. Everything fails closed — missing required vars stop the
+boot, and the development CORS/`azp` defaults reject every browser origin and Clerk token — so a deploy
+on the defaults looks like an outage. The API logs a startup warning for each development default it
+still sees in production.
+
 ## API
 
 | Method | Path | Auth |
@@ -133,7 +142,7 @@ app/
   middleware/      request ID + access log
   models/          venues, positions, events, claims (+ enums)
   schemas/         CamelModel request/response models
-  services/        business logic (venue: events + positions; claim)
+  services/        business logic: venue (venue, events, positions), claim (lifecycle), guest (guest app), ownership (scoping/locking helpers)
   utils/           errors, tokens, contact encryption/hashing
   tests/           pytest suite (Postgres)
 alembic/           migrations

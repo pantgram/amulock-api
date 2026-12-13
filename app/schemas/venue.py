@@ -110,8 +110,14 @@ class ClaimCreateRequest(ContactInput):
     """A claim staff create at the counter for a guest, in the open event."""
 
     note: str | None = Field(None, max_length=500)
-    store: bool = Field(False, description="Store it right away (at positionId, or the next free position).")
-    position_id: uuid.UUID | None = None
+    store: bool = Field(False, description="Store it right away: at positionId if given, else the next free position.")
+    position_id: uuid.UUID | None = Field(
+        None,
+        description=(
+            "Choosing a position implies storing: the claim is stored there immediately "
+            "(PositionNotFoundError / PositionOccupiedError as for store)."
+        ),
+    )
 
 
 class ClaimStoreRequest(CamelModel):

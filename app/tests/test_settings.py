@@ -1,6 +1,6 @@
 import pytest
 
-from app.config.settings import Settings
+from app.config.settings import _DEV_ORIGINS, Settings, settings
 
 
 def _async_url(database_url: str) -> str:
@@ -40,3 +40,27 @@ def test_the_url_works_with_sqlalchemy_and_asyncpg():
 
     assert opts["ssl"] == "require"
     assert opts["host"] == "db.example.com"
+
+
+class TestProductionSetupWarnings:
+    def test_no_warnings_outside_production(self, monkeypatch):
+        monkeypatch.setattr(settings, "node_env", "development")
+
+        assert settings.production_setup_warnings() == []
+
+    def test_production_on_dev_defaults_warns_about_both(self, monkeypatch):
+        monkeypatch.setattr(settings, "node_env", "production")
+        monkeypatch.setattr(settings, "cors_origins", _DEV_ORIGINS)
+        monkeypatch.setattr(settings, "clerk_authorized_parties", _DEV_ORIGINS)
+
+        assert settings.production_setup_warnings() == [
+            "CORS_ORIGINS is the development default; the Guest and Venue apps' origins will be rejected.",
+            "CLERK_AUTHORIZED_PARTIES is the development default; every Clerk token will be rejected (401).",
+        ]
+
+    def test_production_with_real_origins_has_no_warnings(self, monkeypatch):
+        monkeypatch.setattr(settings, "node_env", "production")
+        monkeypatch.setattr(settings, "cors_origins", "https://guest.amulock.example,https://venue.amulock.example")
+        monkeypatch.setattr(settings, "clerk_authorized_parties", "https://venue.amulock.example")
+
+        assert settings.production_setup_warnings() == []

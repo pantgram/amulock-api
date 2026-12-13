@@ -4,6 +4,9 @@ from typing import Literal
 from pydantic import computed_field
 from pydantic_settings import BaseSettings
 
+# The development default of CORS_ORIGINS and CLERK_AUTHORIZED_PARTIES (the local Guest + Venue apps).
+_DEV_ORIGINS = "http://localhost:5173,http://localhost:5174"
+
 
 class Settings(BaseSettings):
     port: int = 5000
@@ -14,13 +17,13 @@ class Settings(BaseSettings):
     log_format: Literal["json", "text"] = "text"
 
     # Comma-separated browser origins allowed by CORS (Guest app, Venue app), scheme included.
-    cors_origins: str = "http://localhost:5173,http://localhost:5174"
+    cors_origins: str = _DEV_ORIGINS
 
     clerk_secret_key: str
     # PEM public key: networkless verification. Empty → JWKS fallback.
     clerk_jwt_key: str
     # Comma-separated `azp` allowlist; parsed into clerk_authorized_parties_list.
-    clerk_authorized_parties: str = "http://localhost:5173,http://localhost:5174"
+    clerk_authorized_parties: str = _DEV_ORIGINS
     # Svix signing secret of the Clerk webhook endpoint (whsec_...). Empty → every delivery is rejected.
     clerk_webhook_secret: str
 
@@ -32,6 +35,9 @@ class Settings(BaseSettings):
     # network share one public IP, so keep it high enough for a busy door; it only stops floods.
     # Behind a reverse proxy, set FORWARDED_ALLOW_IPS (read by uvicorn) so the real client IP is used.
     guest_claim_rate_limit: str = "120/minute"
+    # Per client IP on the two guest GETs (venue QR scan, claim polling). Higher than the write limit:
+    # guests polling their claim screen behind one NAT (the venue's Wi-Fi) share this budget.
+    guest_read_rate_limit: str = "600/minute"
 
     @computed_field
     @property
@@ -65,6 +71,21 @@ class Settings(BaseSettings):
         if sslmode and "ssl" not in filtered:
             filtered["ssl"] = sslmode
         return urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(filtered, doseq=True)))
+
+    def production_setup_warnings(self) -> list[str]:
+        """Warnings for production running with development-looking defaults (both fail closed)."""
+        if self.node_env != "production":
+            return []
+        warnings = []
+        if self.cors_origins == _DEV_ORIGINS:
+            warnings.append(
+                "CORS_ORIGINS is the development default; the Guest and Venue apps' origins will be rejected."
+            )
+        if self.clerk_authorized_parties == _DEV_ORIGINS:
+            warnings.append(
+                "CLERK_AUTHORIZED_PARTIES is the development default; every Clerk token will be rejected (401)."
+            )
+        return warnings
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 

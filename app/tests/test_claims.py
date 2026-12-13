@@ -21,6 +21,12 @@ async def _current_event_id(client, headers) -> str:
     return (await client.get(f"{API}/venue/events/current", headers=headers)).json()["id"]
 
 
+async def _guest_claim(client, venue, **extra) -> dict:
+    response = await client.post(f"{API}/guest/claims", json={"venueToken": venue.venue_token, **PHONE, **extra})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
 class TestStaffClaims:
     async def test_create_is_pending_with_masked_contact(self, client, venue_headers):
         claim = await _staff_claim(client, venue_headers, note="Red coat")
@@ -161,11 +167,6 @@ class TestStaffClaims:
 
 
 class TestGuestClaims:
-    async def _guest_claim(self, client, venue, **extra) -> dict:
-        response = await client.post(f"{API}/guest/claims", json={"venueToken": venue.venue_token, **PHONE, **extra})
-        assert response.status_code == 201, response.text
-        return response.json()
-
     async def test_venue(self, client, venue):
         response = await client.get(f"{API}/guest/venues/{venue.venue_token}")
 
@@ -185,7 +186,7 @@ class TestGuestClaims:
         assert response.status_code == 404 and response.json()["error"] == "VenueNotFoundError"
 
     async def test_drop_off_and_pickup(self, client, venue, venue_headers):
-        claim = await self._guest_claim(client, venue)
+        claim = await _guest_claim(client, venue)
         assert claim["status"] == "pending" and claim["guestToken"].startswith("c_")
         assert set(claim) == {"guestToken", "status", "venueName", "event", "createdAt"}
 
@@ -199,7 +200,7 @@ class TestGuestClaims:
         assert (await client.get(f"{API}/guest/claims/{claim['guestToken']}")).json()["status"] == "collected"
 
     async def test_closing_the_event_deletes_a_pending_claim(self, client, venue, venue_headers):
-        claim = await self._guest_claim(client, venue)
+        claim = await _guest_claim(client, venue)
         event_id = await _current_event_id(client, venue_headers)
 
         await client.post(f"{API}/venue/events/{event_id}/close", headers=venue_headers)
@@ -213,7 +214,7 @@ class TestGuestClaims:
         assert response.status_code == 404 and response.json()["error"] == "ClaimNotFoundError"
 
     async def test_another_venue_cannot_scan_it(self, client, session, venue):
-        claim = await self._guest_claim(client, venue)
+        claim = await _guest_claim(client, venue)
         other = await create_venue(session, name="Other Club")
 
         response = await client.get(
@@ -238,4 +239,36 @@ class TestGuestRateLimit:
         limiter.reset()
 
         assert codes == [201, 201, 429]
+        assert limited.json()["error"] == "RateLimitedError"
+
+    async def test_venue_read_limit_comes_from_settings(self, client, venue, monkeypatch):
+        from app.config.limiter import limiter
+        from app.config.settings import settings
+
+        monkeypatch.setattr(limiter, "enabled", True)
+        monkeypatch.setattr(settings, "guest_read_rate_limit", "2/minute")
+        limiter.reset()
+        url = f"{API}/guest/venues/{venue.venue_token}"
+
+        codes = [(await client.get(url)).status_code for _ in range(3)]
+        limited = await client.get(url)
+        limiter.reset()
+
+        assert codes == [200, 200, 429]
+        assert limited.json()["error"] == "RateLimitedError"
+
+    async def test_claim_read_limit_comes_from_settings(self, client, venue, monkeypatch):
+        from app.config.limiter import limiter
+        from app.config.settings import settings
+
+        monkeypatch.setattr(limiter, "enabled", True)
+        monkeypatch.setattr(settings, "guest_read_rate_limit", "2/minute")
+        limiter.reset()
+        claim = await _guest_claim(client, venue)
+
+        codes = [(await client.get(f"{API}/guest/claims/{claim['guestToken']}")).status_code for _ in range(3)]
+        limited = await client.get(f"{API}/guest/claims/{claim['guestToken']}")
+        limiter.reset()
+
+        assert codes == [200, 200, 429]
         assert limited.json()["error"] == "RateLimitedError"

@@ -18,7 +18,8 @@ TokenPath = Annotated[str, Path(pattern=TOKEN_PATTERN)]
 
 
 @router.get("/venues/{venue_token}", response_model=GuestVenueResponse)
-async def get_venue(venue_token: TokenPath, db: DbSession):
+@limiter.limit(lambda: settings.guest_read_rate_limit)
+async def get_venue(request: Request, venue_token: TokenPath, db: DbSession):
     """What the venue QR opens: the venue and its open event, if any. Errors: VenueNotFoundError."""
     return await guest_service.get_venue(db, venue_token)
 
@@ -34,6 +35,7 @@ async def create_claim(request: Request, data: GuestClaimCreate, db: DbSession):
 
 
 @router.get("/claims/{guest_token}", response_model=GuestClaimResponse)
-async def get_claim(guest_token: TokenPath, db: DbSession):
+@limiter.limit(lambda: settings.guest_read_rate_limit)
+async def get_claim(request: Request, guest_token: TokenPath, db: DbSession):
     """The guest's claim screen; poll it for status changes. Errors: ClaimNotFoundError."""
     return await guest_service.get_guest_claim(db, guest_token)
