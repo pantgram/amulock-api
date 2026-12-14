@@ -9,7 +9,6 @@ _DEV_ORIGINS = "http://localhost:5173,http://localhost:5174"
 
 
 class Settings(BaseSettings):
-    port: int = 5000
     database_url: str
     node_env: str = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -23,7 +22,7 @@ class Settings(BaseSettings):
     # PEM public key: networkless verification. Empty → JWKS fallback.
     clerk_jwt_key: str
     # Comma-separated `azp` allowlist; parsed into clerk_authorized_parties_list.
-    clerk_authorized_parties: str = _DEV_ORIGINS
+    clerk_authorized_parties: str = ""
     # Svix signing secret of the Clerk webhook endpoint (whsec_...). Empty → every delivery is rejected.
     clerk_webhook_secret: str
 

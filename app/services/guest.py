@@ -1,9 +1,8 @@
 """Guest app: open a pending claim from the venue QR and read it back. Sessions auto-commit in get_db, so
 nothing here commits. The claim lifecycle itself is in services.claim."""
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
 
 from app.models import Claim, Event, Venue
 from app.schemas.guest import GuestClaimCreate
@@ -17,23 +16,37 @@ from app.utils.errors import (
 from app.utils.tokens import TokenKind, new_token
 
 
-async def _venue_by_token(db: AsyncSession, venue_token: str) -> Venue:
-    venue = await db.scalar(select(Venue).where(Venue.venue_token == venue_token))
-    if venue is None:
-        raise VenueNotFoundError()
-    return venue
-
-
 async def get_venue(db: AsyncSession, venue_token: str) -> dict:
     """Errors: VenueNotFoundError."""
-    venue = await _venue_by_token(db, venue_token)
-    return {"venue_name": venue.name, "event": await find_open_event(db, venue.id)}
+    # One round trip: the venue outer-joined to its open event. The join can't fan out —
+    # venue_token is unique and events_one_open_per_venue caps it at one open event.
+    row = (
+        await db.execute(
+            select(
+                Venue.id.label("venue_id"),
+                Venue.name.label("venue_name"),
+                Event.id.label("event_id"),
+                Event.name.label("event_name"),
+                Event.offer_text,
+            )
+            .outerjoin(Event, and_(Event.venue_id == Venue.id, Event.status == "open"))
+            .where(Venue.venue_token == venue_token)
+        )
+    ).first()
+    if row is None:
+        raise VenueNotFoundError()
+    return {
+        "venue_id": row.venue_id,
+        "venue_name": row.venue_name,
+        "event": None
+        if row.event_id is None
+        else {"id": row.event_id, "name": row.event_name, "offer_text": row.offer_text},
+    }
 
 
 async def create_guest_claim(db: AsyncSession, data: GuestClaimCreate) -> dict:
-    """A pending claim in the venue's open event. Errors: VenueNotFoundError, EventNotOpenError."""
-    venue = await _venue_by_token(db, data.venue_token)
-    event = await find_open_event(db, venue.id, lock=True)
+    """A pending claim in the venue's open event. Errors: EventNotOpenError."""
+    event = await find_open_event(db, data.venue_id, lock=True)
     if event is None:
         raise EventNotOpenError()
     claim = Claim(
@@ -50,26 +63,25 @@ async def create_guest_claim(db: AsyncSession, data: GuestClaimCreate) -> dict:
     return {
         "guest_token": claim.guest_token,
         "status": claim.status,
-        "venue_name": venue.name,
-        "event": event,
         "created_at": claim.created_at,
+        "event_id": claim.event_id,
     }
 
 
 async def get_guest_claim(db: AsyncSession, guest_token: str) -> dict:
     """Errors: ClaimNotFoundError."""
-    claim = await db.scalar(
-        select(Claim)
-        .where(Claim.guest_token == guest_token)
-        .options(joinedload(Claim.event).joinedload(Event.venue))
-        .execution_options(populate_existing=True)
-    )
-    if claim is None:
+    row = (
+        await db.execute(
+            select(Claim.guest_token, Claim.status, Claim.created_at, Claim.event_id).where(
+                Claim.guest_token == guest_token
+            )
+        )
+    ).first()
+    if row is None:
         raise ClaimNotFoundError()
     return {
-        "guest_token": claim.guest_token,
-        "status": claim.status,
-        "venue_name": claim.event.venue.name,
-        "event": claim.event,
-        "created_at": claim.created_at,
+        "guest_token": row.guest_token,
+        "status": row.status,
+        "created_at": row.created_at,
+        "event_id": row.event_id,
     }

@@ -61,7 +61,7 @@ async def test_close_waits_for_a_store_in_flight(session, session_factory, open_
 
 async def test_a_new_claim_waits_for_a_close_in_flight(session_factory, open_event):
     venue, event = open_event
-    data = GuestClaimCreate(venue_token=venue.venue_token, **PHONE)
+    data = GuestClaimCreate(venue_id=venue.id, **PHONE)
 
     async with session_factory() as close_db, session_factory() as create_db:
         await venue_service.close_event(close_db, venue, event.id)  # not committed yet

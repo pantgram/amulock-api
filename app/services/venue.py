@@ -34,7 +34,6 @@ def _violates(exc: IntegrityError, constraint: str) -> bool:
 
 async def update_venue(db: AsyncSession, venue: Venue, data: VenueUpdateRequest) -> Venue:
     venue.name = data.name
-    await db.flush()
     return venue
 
 

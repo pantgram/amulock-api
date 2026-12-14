@@ -58,13 +58,6 @@ class InternalServerError(AppError):
         super().__init__(500, message)
 
 
-class NotImplementedYetError(AppError):
-    """Endpoint agreed in the contract but not built yet."""
-
-    def __init__(self, message: str = "Not implemented yet"):
-        super().__init__(501, message)
-
-
 # --- Domain errors: specific names so the Guest and Venue apps can switch on them ---
 
 
@@ -94,7 +87,7 @@ class ClaimNotFoundError(NotFoundError):
 
 
 class EventNotOpenError(ConflictError):
-    def __init__(self, message: str = "The cloakroom isn't open"):
+    def __init__(self, message: str = "There is no open event at this venue"):
         super().__init__(message)
 
 

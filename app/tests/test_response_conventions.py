@@ -113,7 +113,7 @@ class TestErrorFormats:
         response = await client.get(f"{API}/venue/events/current", headers=auth_headers_for(venue))
 
         assert response.status_code == 409
-        assert response.json() == {"error": "EventNotOpenError", "message": "The cloakroom isn't open"}
+        assert response.json() == {"error": "EventNotOpenError", "message": "There is no open event at this venue"}
 
     async def test_unknown_route_returns_404(self, client):
         response = await client.get(f"{API}/does-not-exist")

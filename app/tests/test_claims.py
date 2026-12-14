@@ -1,5 +1,7 @@
 """Drop-off and pickup in the Venue app, and the guest's side of a claim."""
 
+import uuid
+
 import pytest
 
 from app.tests.conftest import API, auth_headers_for, create_venue
@@ -22,7 +24,7 @@ async def _current_event_id(client, headers) -> str:
 
 
 async def _guest_claim(client, venue, **extra) -> dict:
-    response = await client.post(f"{API}/guest/claims", json={"venueToken": venue.venue_token, **PHONE, **extra})
+    response = await client.post(f"{API}/guest/claims", json={"venueId": str(venue.id), **PHONE, **extra})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -181,14 +183,14 @@ class TestGuestClaims:
         assert response.status_code == 200 and response.json()["event"] is None
 
     async def test_unknown_venue(self, client):
-        response = await client.post(f"{API}/guest/claims", json={"venueToken": "v_" + "a" * 22, **PHONE})
+        response = await client.post(f"{API}/guest/claims", json={"venueId": str(uuid.uuid4()), **PHONE})
 
-        assert response.status_code == 404 and response.json()["error"] == "VenueNotFoundError"
+        assert response.status_code == 409 and response.json()["error"] == "EventNotOpenError"
 
     async def test_drop_off_and_pickup(self, client, venue, venue_headers):
         claim = await _guest_claim(client, venue)
         assert claim["status"] == "pending" and claim["guestToken"].startswith("c_")
-        assert set(claim) == {"guestToken", "status", "venueName", "event", "createdAt"}
+        assert set(claim) == {"guestToken", "status", "createdAt", "eventId"}
 
         scanned = await client.get(f"{API}/venue/claims/by-token/{claim['guestToken']}", headers=venue_headers)
         assert scanned.status_code == 200 and scanned.json()["source"] == "guest"
@@ -232,7 +234,7 @@ class TestGuestRateLimit:
         monkeypatch.setattr(limiter, "enabled", True)
         monkeypatch.setattr(settings, "guest_claim_rate_limit", "2/minute")
         limiter.reset()
-        body = {"venueToken": venue.venue_token, **PHONE}
+        body = {"venueId": str(venue.id), **PHONE}
 
         codes = [(await client.post(f"{API}/guest/claims", json=body)).status_code for _ in range(3)]
         limited = await client.post(f"{API}/guest/claims", json=body)
