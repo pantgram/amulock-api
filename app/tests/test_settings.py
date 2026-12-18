@@ -2,6 +2,13 @@ import pytest
 
 from app.config.settings import _DEV_ORIGINS, Settings, settings
 
+# What the documented generator prints: python -c "import secrets; print(secrets.token_urlsafe(32))".
+STRONG_CONTACT_SECRET = "elcciE4uc9OJPVhC9OFOW_KoVKBZfrNSE1A6zWucg1c"
+WEAK_CONTACT_SECRET_WARNING = (
+    "CONTACT_SECRET_KEY is shorter than 32 characters; guest contacts would be encrypted and hashed "
+    'under a guessable key. Generate one with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
+)
+
 
 def _async_url(database_url: str) -> str:
     return Settings(database_url=database_url, clerk_secret_key="sk", contact_secret_key="k").async_database_url
@@ -48,19 +55,31 @@ class TestProductionSetupWarnings:
 
         assert settings.production_setup_warnings() == []
 
-    def test_production_on_dev_defaults_warns_about_both(self, monkeypatch):
+    def test_production_on_dev_defaults_lists_every_warning(self, monkeypatch):
         monkeypatch.setattr(settings, "node_env", "production")
         monkeypatch.setattr(settings, "cors_origins", _DEV_ORIGINS)
         monkeypatch.setattr(settings, "clerk_authorized_parties", _DEV_ORIGINS)
+        monkeypatch.setattr(settings, "contact_secret_key", "change-me")  # the .env.example placeholder
 
         assert settings.production_setup_warnings() == [
             "CORS_ORIGINS is the development default; the Guest and Venue apps' origins will be rejected.",
             "CLERK_AUTHORIZED_PARTIES is the development default; every Clerk token will be rejected (401).",
+            WEAK_CONTACT_SECRET_WARNING,
         ]
 
     def test_production_with_real_origins_has_no_warnings(self, monkeypatch):
         monkeypatch.setattr(settings, "node_env", "production")
         monkeypatch.setattr(settings, "cors_origins", "https://guest.amulock.example,https://venue.amulock.example")
         monkeypatch.setattr(settings, "clerk_authorized_parties", "https://venue.amulock.example")
+        monkeypatch.setattr(settings, "contact_secret_key", STRONG_CONTACT_SECRET)
 
         assert settings.production_setup_warnings() == []
+
+    def test_a_short_contact_secret_warns_even_with_real_origins(self, monkeypatch):
+        """Unlike the other two, a weak key doesn't fail closed: the API would encrypt and hash under it."""
+        monkeypatch.setattr(settings, "node_env", "production")
+        monkeypatch.setattr(settings, "cors_origins", "https://guest.amulock.example,https://venue.amulock.example")
+        monkeypatch.setattr(settings, "clerk_authorized_parties", "https://venue.amulock.example")
+        monkeypatch.setattr(settings, "contact_secret_key", "change-me")
+
+        assert settings.production_setup_warnings() == [WEAK_CONTACT_SECRET_WARNING]

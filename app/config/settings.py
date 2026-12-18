@@ -72,7 +72,8 @@ class Settings(BaseSettings):
         return urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(filtered, doseq=True)))
 
     def production_setup_warnings(self) -> list[str]:
-        """Warnings for production running with development-looking defaults (both fail closed)."""
+        """Warnings for production running with development-looking defaults. The first two fail closed; a
+        weak CONTACT_SECRET_KEY would be used silently, so this warning is all that flags it."""
         if self.node_env != "production":
             return []
         warnings = []
@@ -83,6 +84,12 @@ class Settings(BaseSettings):
         if self.clerk_authorized_parties == _DEV_ORIGINS:
             warnings.append(
                 "CLERK_AUTHORIZED_PARTIES is the development default; every Clerk token will be rejected (401)."
+            )
+        if len(self.contact_secret_key) < 32:
+            warnings.append(
+                "CONTACT_SECRET_KEY is shorter than 32 characters; guest contacts would be encrypted and "
+                'hashed under a guessable key. Generate one with: python -c "import secrets; '
+                'print(secrets.token_urlsafe(32))"'
             )
         return warnings
 
