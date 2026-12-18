@@ -19,7 +19,7 @@ uv run python -m scripts.seed --clerk-user-id user_x # positions and an open eve
 uv run python -m scripts.clerk_token --clerk-user-id user_x  # mint a Clerk session token (dev instance; needs empty CLERK_AUTHORIZED_PARTIES)
 ```
 
-CI (`.github/workflows/ci.yml`) runs ruff + pytest on a Postgres service; still run both locally before pushing.
+CI (`.github/workflows/ci.yml`) runs ruff, the Alembic chain and pytest on a Postgres service; still run them locally before pushing.
 
 ## Environment gotchas
 
