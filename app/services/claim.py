@@ -15,7 +15,7 @@ import uuid
 from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import contains_eager, selectinload
+from sqlalchemy.orm import selectinload
 
 from app.models import Claim, Event, Position, Venue
 from app.schemas.venue import ClaimCreateRequest, ClaimSearchRequest
@@ -37,7 +37,7 @@ SEARCH_LIMIT = 50
 
 def _venue_claims():
     """Claims joined to their event, so queries can filter by Event.venue_id."""
-    return select(Claim).join(Claim.event).options(contains_eager(Claim.event), selectinload(Claim.position))
+    return select(Claim).join(Claim.event).options(selectinload(Claim.position))
 
 
 async def _lock_event_of_claim(db: AsyncSession, venue: Venue, claim_id: uuid.UUID) -> None:
@@ -137,7 +137,9 @@ async def get_claim_by_token(db: AsyncSession, venue: Venue, guest_token: str) -
 async def list_event_claims(db: AsyncSession, venue: Venue, event_id: uuid.UUID, status: str | None) -> list[Claim]:
     """The event's claims, oldest first. Errors: EventNotFoundError."""
     event = await verify_event_ownership(event_id, db, venue)
-    stmt = _venue_claims().where(Claim.event_id == event.id).order_by(Claim.created_at)
+    stmt = (
+        select(Claim).options(selectinload(Claim.position)).where(Claim.event_id == event.id).order_by(Claim.created_at)
+    )
     if status is not None:
         stmt = stmt.where(Claim.status == status)
     return list((await db.scalars(stmt)).all())
