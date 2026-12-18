@@ -97,7 +97,7 @@ class EventAlreadyOpenError(ConflictError):
 
 
 class EventWrongStateError(ConflictError):
-    """The change isn't allowed from the event's current status (e.g. reopening a closed event)."""
+    """The change isn't allowed from the event's current status (e.g. editing a closed event)."""
 
     def __init__(self, message: str = "Not allowed in the event's current status"):
         super().__init__(message)

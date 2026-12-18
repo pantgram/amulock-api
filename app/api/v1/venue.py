@@ -75,7 +75,8 @@ async def update_event(event_id: uuid.UUID, data: EventUpdateRequest, venue: Cur
 
 @router.post("/events/{event_id}/open", response_model=EventResponse)
 async def open_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
-    """Open the cloakroom. Errors: EventNotFoundError, EventWrongStateError, EventAlreadyOpenError."""
+    """Open the cloakroom: a draft, or a closed event that holds no claims. Errors: EventNotFoundError,
+    EventWrongStateError (closed, with claims), EventAlreadyOpenError."""
     return await venue_service.open_event(db, venue, event_id)
 
 
@@ -86,6 +87,15 @@ async def close_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     Errors: EventNotFoundError, EventNotOpenError.
     """
     return await venue_service.close_event(db, venue, event_id)
+
+
+@router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
+    """Delete an event for good: a draft, or a closed event that holds no claims. An open event must be
+    closed first; a closed event with claims is kept. Errors: EventNotFoundError, EventWrongStateError
+    (open, or closed with claims).
+    """
+    await venue_service.delete_event(db, venue, event_id)
 
 
 @router.get("/events/{event_id}/claims", response_model=list[ClaimResponse])

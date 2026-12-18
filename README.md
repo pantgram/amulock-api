@@ -6,7 +6,7 @@ Built with **FastAPI**, **SQLAlchemy 2.0 (async)** and **PostgreSQL**, with **Cl
 
 ## Features
 
-- **Events** — draft → open → closed; at most one open event per venue, with an optional offer shown to guests
+- **Events** — draft → open → closed; at most one open event per venue, with an optional offer shown to guests; drafts can be deleted, and a closed event can be reopened or deleted while it holds no claims
 - **Positions** — the venue's numbered spots (`B-12`, or just `12`), created in ranges, activated or deactivated
 - **Claims** — guests open one from the venue QR (or staff create it), staff store it at the next free position and hand it back at pickup; closing an event marks leftovers as unclaimed
 - **Guest contacts** — phone or email, encrypted at rest, searchable by keyed hash, only ever shown masked
@@ -101,7 +101,7 @@ still sees in production.
 | GET, PATCH | `/api/v1/venue/me` | Clerk |
 | GET, POST | `/api/v1/venue/events` | Clerk |
 | GET | `/api/v1/venue/events/current` | Clerk |
-| GET, PATCH | `/api/v1/venue/events/{eventId}` | Clerk |
+| GET, PATCH, DELETE | `/api/v1/venue/events/{eventId}` | Clerk |
 | POST | `/api/v1/venue/events/{eventId}/open`, `/close` | Clerk |
 | GET | `/api/v1/venue/events/{eventId}/claims?status=` | Clerk |
 | GET, POST | `/api/v1/venue/positions` | Clerk |

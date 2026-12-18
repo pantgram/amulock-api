@@ -10,14 +10,20 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select
 
-from app.models import Claim, Position, Venue
+from app.models import Claim, Event, Position, Venue
 from app.schemas.guest import GuestClaimCreate
-from app.schemas.venue import ClaimCreateRequest, EventCreateRequest, PositionCreateRequest
+from app.schemas.venue import ClaimCreateRequest, EventCreateRequest, EventUpdateRequest, PositionCreateRequest
 from app.services import claim as claim_service
 from app.services import guest as guest_service
 from app.services import venue as venue_service
 from app.tests.conftest import create_venue
-from app.utils.errors import EventAlreadyOpenError, EventNotOpenError, PositionAlreadyExistsError
+from app.utils.errors import (
+    EventAlreadyOpenError,
+    EventNotFoundError,
+    EventNotOpenError,
+    EventWrongStateError,
+    PositionAlreadyExistsError,
+)
 
 PHONE = {"contact_type": "phone", "contact": "+306912345678"}
 # Long enough for the second transaction to reach its lock and block on it.
@@ -34,10 +40,27 @@ async def _statuses(session_factory, event_id) -> list[str]:
         return list((await db.scalars(select(Claim.status).where(Claim.event_id == event_id))).all())
 
 
+async def _event_status(session_factory, event_id) -> str | None:
+    """The event's status, or None once it's deleted."""
+    async with session_factory() as db:
+        return await db.scalar(select(Event.status).where(Event.id == event_id))
+
+
 @pytest.fixture
 async def open_event(session):
     venue = await create_venue(session)
     event = await venue_service.find_open_event(session, venue.id)
+    return venue, event
+
+
+@pytest.fixture
+async def draft(session):
+    """A venue whose only event is a draft (so opening it can't trip events_one_open_per_venue)."""
+    venue = await create_venue(session, event_status=None)
+    event = await venue_service.create_event(
+        session, venue, EventCreateRequest(name="Saturday", starts_at=datetime.now(timezone.utc))
+    )
+    await session.commit()
     return venue, event
 
 
@@ -81,7 +104,7 @@ async def test_a_new_claim_waits_for_a_close_in_flight(session_factory, open_eve
 
 
 async def _race(session_factory, first, second):
-    """Run `first` uncommitted, start `second` (which blocks on the same unique row), commit `first`."""
+    """Run `first` uncommitted, start `second` (which blocks on the same row), commit `first`."""
     async with session_factory() as first_db, session_factory() as second_db:
         result = await first(first_db)
         racing = asyncio.create_task(second(second_db))
@@ -113,6 +136,54 @@ async def test_two_events_opened_at_once(session, session_factory):
             lambda db: venue_service.open_event(db, venue, drafts[0].id),
             lambda db: venue_service.open_event(db, venue, drafts[1].id),
         )
+
+
+# --- Deleting a draft while another device acts on it: whoever waits sees the row as it is by then ---
+
+
+async def test_a_draft_deleted_twice_at_once(session_factory, draft):
+    venue, event = draft
+
+    with pytest.raises(EventNotFoundError):
+        await _race(
+            session_factory,
+            lambda db: venue_service.delete_event(db, venue, event.id),
+            lambda db: venue_service.delete_event(db, venue, event.id),
+        )
+
+    assert await _event_status(session_factory, event.id) is None
+
+
+@pytest.mark.parametrize("change", ["open", "rename"])
+async def test_a_change_waits_for_a_delete_in_flight(session_factory, draft, change):
+    """Without the lock, the change would update a row that's gone by then (a 500, not a 404)."""
+    venue, event = draft
+    changes = {
+        "open": lambda db: venue_service.open_event(db, venue, event.id),
+        "rename": lambda db: venue_service.update_event(db, venue, event.id, EventUpdateRequest(name="Sunday")),
+    }
+
+    with pytest.raises(EventNotFoundError):
+        await _race(
+            session_factory,
+            lambda db: venue_service.delete_event(db, venue, event.id),
+            changes[change],
+        )
+
+    assert await _event_status(session_factory, event.id) is None
+
+
+async def test_a_delete_waits_for_an_open_in_flight(session_factory, draft):
+    venue, event = draft
+
+    with pytest.raises(EventWrongStateError):
+        await _race(
+            session_factory,
+            lambda db: venue_service.open_event(db, venue, event.id),
+            lambda db: venue_service.delete_event(db, venue, event.id),
+        )
+
+    assert await _event_status(session_factory, event.id) == "open"
 
 
 async def test_overlapping_positions_created_at_once(session, session_factory):

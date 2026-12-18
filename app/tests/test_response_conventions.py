@@ -18,8 +18,12 @@ class TestCamelCaseResponses:
         spec = (await client.get("/openapi.json")).json()
         for path, methods in spec["paths"].items():
             for method, operation in methods.items():
-                ok = next((r for code, r in operation["responses"].items() if code.startswith("2")), None)
-                assert ok is not None and ok.get("content"), f"{method.upper()} {path} has no response model"
+                code, ok = next(((c, r) for c, r in operation["responses"].items() if c.startswith("2")), (None, None))
+                assert ok is not None, f"{method.upper()} {path} has no success response"
+                if code == "204":  # No Content has no body to model; the spec forbids documenting one.
+                    assert "content" not in ok, f"{method.upper()} {path} documents a body on a 204"
+                else:
+                    assert ok.get("content"), f"{method.upper()} {path} has no response model"
 
 
 class TestContract:
