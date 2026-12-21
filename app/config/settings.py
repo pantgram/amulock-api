@@ -1,8 +1,9 @@
 import urllib.parse
 from typing import Literal
 
-from pydantic import computed_field
+from pydantic import computed_field, field_validator
 from pydantic_settings import BaseSettings
+from svix.webhooks import Webhook
 
 # The development default of CORS_ORIGINS and CLERK_AUTHORIZED_PARTIES (the local Guest + Venue apps).
 _DEV_ORIGINS = "http://localhost:5173,http://localhost:5174"
@@ -25,6 +26,7 @@ class Settings(BaseSettings):
     # (tokens from any origin), which production warns about.
     clerk_authorized_parties: str = _DEV_ORIGINS
     # Svix signing secret of the Clerk webhook endpoint (whsec_...). Empty → every delivery is rejected.
+    # Anything else must be usable by Svix, or the boot stops.
     clerk_webhook_secret: str
 
     # Secret for guest contacts: the encryption and lookup-hash keys are derived from it.
@@ -38,6 +40,19 @@ class Settings(BaseSettings):
     # Per client IP on the two guest GETs (venue QR scan, claim polling). Higher than the write limit:
     # guests polling their claim screen behind one NAT (the venue's Wi-Fi) share this budget.
     guest_read_rate_limit: str = "600/minute"
+
+    @field_validator("clerk_webhook_secret")
+    @classmethod
+    def _usable_webhook_secret(cls, value: str) -> str:
+        """A secret Svix can't parse never works, so refuse it at boot instead of on every delivery: as a
+        'bad signature' 400 (binascii.Error, a ValueError), or for 'whsec_' as a masked 500
+        (EmptyWebhookSecretError, which the router doesn't catch)."""
+        if value:
+            try:
+                Webhook(value)
+            except Exception as exc:
+                raise ValueError("CLERK_WEBHOOK_SECRET must be the endpoint's signing secret (whsec_...)") from exc
+        return value
 
     @computed_field
     @property
@@ -74,8 +89,8 @@ class Settings(BaseSettings):
 
     def production_setup_warnings(self) -> list[str]:
         """Warnings for production running with development-looking defaults. The defaults fail closed; an
-        empty CLERK_AUTHORIZED_PARTIES or a weak CONTACT_SECRET_KEY would be used silently, so a warning is
-        all that flags them."""
+        empty CLERK_AUTHORIZED_PARTIES, an empty CLERK_WEBHOOK_SECRET and a weak CONTACT_SECRET_KEY would be
+        used silently, so a warning is all that flags them."""
         if self.node_env != "production":
             return []
         warnings = []
@@ -90,6 +105,11 @@ class Settings(BaseSettings):
         elif self.clerk_authorized_parties == _DEV_ORIGINS:
             warnings.append(
                 "CLERK_AUTHORIZED_PARTIES is the development default; every Clerk token will be rejected (401)."
+            )
+        if not self.clerk_webhook_secret:
+            warnings.append(
+                "CLERK_WEBHOOK_SECRET is empty; every Clerk webhook delivery is rejected, so no venue account "
+                "can be provisioned or removed."
             )
         if len(self.contact_secret_key) < 32:
             warnings.append(

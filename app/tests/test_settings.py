@@ -1,15 +1,23 @@
+import base64
+
+import pydantic
 import pytest
 
 from app.config.settings import Settings, settings
 
 # What the documented generator prints: python -c "import secrets; print(secrets.token_urlsafe(32))".
 STRONG_CONTACT_SECRET = "elcciE4uc9OJPVhC9OFOW_KoVKBZfrNSE1A6zWucg1c"
+VALID_WEBHOOK_SECRET = "whsec_" + base64.b64encode(b"0123456789abcdef0123456789abcdef").decode()
 CORS_DEFAULT_WARNING = "CORS_ORIGINS is the development default; the Guest and Venue apps' origins will be rejected."
 PARTIES_DEFAULT_WARNING = (
     "CLERK_AUTHORIZED_PARTIES is the development default; every Clerk token will be rejected (401)."
 )
 PARTIES_EMPTY_WARNING = (
     "CLERK_AUTHORIZED_PARTIES is empty; Clerk session tokens are accepted from any origin (no azp check)."
+)
+WEBHOOK_EMPTY_WARNING = (
+    "CLERK_WEBHOOK_SECRET is empty; every Clerk webhook delivery is rejected, so no venue account can be "
+    "provisioned or removed."
 )
 WEAK_CONTACT_SECRET_WARNING = (
     "CONTACT_SECRET_KEY is shorter than 32 characters; guest contacts would be encrypted and hashed "
@@ -28,6 +36,8 @@ def _production(monkeypatch, **overrides) -> None:
     monkeypatch.setattr(settings, "node_env", "production")
     monkeypatch.setattr(settings, "cors_origins", "https://guest.amulock.example,https://venue.amulock.example")
     monkeypatch.setattr(settings, "clerk_authorized_parties", "https://venue.amulock.example")
+    # The module's settings has it empty in tests; without this every "no warnings" test would warn.
+    monkeypatch.setattr(settings, "clerk_webhook_secret", VALID_WEBHOOK_SECRET)
     monkeypatch.setattr(settings, "contact_secret_key", STRONG_CONTACT_SECRET)
     for field, value in overrides.items():
         monkeypatch.setattr(settings, field, value)
@@ -76,6 +86,7 @@ class TestProductionSetupWarnings:
     def test_no_warnings_outside_production(self, monkeypatch):
         monkeypatch.setattr(settings, "node_env", "development")
         monkeypatch.setattr(settings, "clerk_authorized_parties", "")
+        monkeypatch.setattr(settings, "clerk_webhook_secret", "")
 
         assert settings.production_setup_warnings() == []
 
@@ -106,8 +117,39 @@ class TestProductionSetupWarnings:
 
         assert settings.production_setup_warnings() == []
 
+    def test_production_with_an_empty_webhook_secret_warns(self, monkeypatch):
+        _production(monkeypatch, clerk_webhook_secret="")
+
+        assert settings.production_setup_warnings() == [WEBHOOK_EMPTY_WARNING]
+
     def test_a_short_contact_secret_warns_even_with_real_values(self, monkeypatch):
         """Unlike the defaults, a weak key doesn't fail closed: the API would encrypt and hash under it."""
         _production(monkeypatch, contact_secret_key="change-me")
 
         assert settings.production_setup_warnings() == [WEAK_CONTACT_SECRET_WARNING]
+
+
+def _settings(clerk_webhook_secret: str) -> Settings:
+    return Settings(
+        database_url="postgresql+asyncpg://u:p@h/db",
+        clerk_secret_key="sk",
+        clerk_jwt_key="",
+        contact_secret_key="k",
+        clerk_webhook_secret=clerk_webhook_secret,
+        _env_file=None,
+    )
+
+
+class TestWebhookSecret:
+    def test_an_empty_secret_is_allowed(self):
+        """Local development without the webhook leaves it empty."""
+        assert _settings("").clerk_webhook_secret == ""
+
+    def test_the_documented_secret_shape_is_accepted(self):
+        assert _settings(VALID_WEBHOOK_SECRET).clerk_webhook_secret == VALID_WEBHOOK_SECRET
+
+    @pytest.mark.parametrize("secret", ["whsec_", "whsec_!!!not-base64!!!"])
+    def test_an_unusable_secret_stops_the_boot(self, secret):
+        """Both used to reach the router: a misleading 'bad signature' 400, and a masked 500."""
+        with pytest.raises(pydantic.ValidationError, match="CLERK_WEBHOOK_SECRET"):
+            _settings(secret)
