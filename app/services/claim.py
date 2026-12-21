@@ -89,11 +89,12 @@ async def _store(db: AsyncSession, venue: Venue, claim: Claim, position_id: uuid
     claim.position_id = position.id
     claim.status = "stored"
     claim.stored_at = func.now()
+    label = position.label
     try:
         await db.flush()
     except IntegrityError:
         # Another attendant stored a claim on the same position a moment ago (claims_one_per_position).
-        raise PositionOccupiedError(f"{position.label} was just taken; try again")
+        raise PositionOccupiedError(f"{label} was just taken; try again")
 
 
 # ---------- Venue app ----------

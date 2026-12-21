@@ -23,6 +23,7 @@ from app.utils.errors import (
     EventNotOpenError,
     EventWrongStateError,
     PositionAlreadyExistsError,
+    PositionOccupiedError,
 )
 
 PHONE = {"contact_type": "phone", "contact": "+306912345678"}
@@ -136,6 +137,27 @@ async def test_two_events_opened_at_once(session, session_factory):
             lambda db: venue_service.open_event(db, venue, drafts[0].id),
             lambda db: venue_service.open_event(db, venue, drafts[1].id),
         )
+
+
+async def test_two_stores_at_once_and_the_loser_gets_the_domain_error(session, session_factory, open_event):
+    """Both pick the next free position and the unique index decides. The loser must get the domain error:
+    the failed flush expires everything the session loaded, so the handler must not touch the session
+    (position.label there used to turn this into a PendingRollbackError, i.e. a masked 500)."""
+    venue, event = open_event
+    first = await claim_service.create_staff_claim(session, venue, ClaimCreateRequest(**PHONE))
+    second = await claim_service.create_staff_claim(
+        session, venue, ClaimCreateRequest(contact_type="email", contact="b@example.com")
+    )
+    await session.commit()
+
+    with pytest.raises(PositionOccupiedError, match="A-1 was just taken"):
+        await _race(
+            session_factory,
+            lambda db: claim_service.store_claim(db, venue, first.id, None),
+            lambda db: claim_service.store_claim(db, venue, second.id, None),
+        )
+
+    assert sorted(await _statuses(session_factory, event.id)) == ["pending", "stored"]
 
 
 # --- Deleting a draft while another device acts on it: whoever waits sees the row as it is by then ---
