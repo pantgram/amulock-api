@@ -21,8 +21,9 @@ class Settings(BaseSettings):
     clerk_secret_key: str
     # PEM public key: networkless verification. Empty → JWKS fallback.
     clerk_jwt_key: str
-    # Comma-separated `azp` allowlist; parsed into clerk_authorized_parties_list.
-    clerk_authorized_parties: str = ""
+    # Comma-separated `azp` allowlist; parsed into clerk_authorized_parties_list. Empty skips the check
+    # (tokens from any origin), which production warns about.
+    clerk_authorized_parties: str = _DEV_ORIGINS
     # Svix signing secret of the Clerk webhook endpoint (whsec_...). Empty → every delivery is rejected.
     clerk_webhook_secret: str
 
@@ -72,8 +73,9 @@ class Settings(BaseSettings):
         return urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(filtered, doseq=True)))
 
     def production_setup_warnings(self) -> list[str]:
-        """Warnings for production running with development-looking defaults. The first two fail closed; a
-        weak CONTACT_SECRET_KEY would be used silently, so this warning is all that flags it."""
+        """Warnings for production running with development-looking defaults. The defaults fail closed; an
+        empty CLERK_AUTHORIZED_PARTIES or a weak CONTACT_SECRET_KEY would be used silently, so a warning is
+        all that flags them."""
         if self.node_env != "production":
             return []
         warnings = []
@@ -81,7 +83,11 @@ class Settings(BaseSettings):
             warnings.append(
                 "CORS_ORIGINS is the development default; the Guest and Venue apps' origins will be rejected."
             )
-        if self.clerk_authorized_parties == _DEV_ORIGINS:
+        if not self.clerk_authorized_parties_list:
+            warnings.append(
+                "CLERK_AUTHORIZED_PARTIES is empty; Clerk session tokens are accepted from any origin (no azp check)."
+            )
+        elif self.clerk_authorized_parties == _DEV_ORIGINS:
             warnings.append(
                 "CLERK_AUTHORIZED_PARTIES is the development default; every Clerk token will be rejected (401)."
             )

@@ -136,3 +136,13 @@ class TestRealClerkVerification:
         response = await client.get(f"{API}/venue/me", headers={"Authorization": f"Bearer {token}"})
 
         assert response.status_code == 401 and response.json()["error"] == "UnauthorizedError"
+
+    async def test_an_empty_allowlist_skips_the_azp_check(self, client, venue, clerk, monkeypatch):
+        """Why production warns about an empty CLERK_AUTHORIZED_PARTIES: the SDK then accepts any origin."""
+        key, _ = clerk
+        monkeypatch.setattr(settings, "clerk_authorized_parties", "")
+        token = _rs256(key, venue.clerk_id, azp="https://evil.example")
+
+        response = await client.get(f"{API}/venue/me", headers={"Authorization": f"Bearer {token}"})
+
+        assert response.status_code == 200
