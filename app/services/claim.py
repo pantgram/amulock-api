@@ -12,12 +12,13 @@ and a background task will delete pending claims left too long.
 
 import uuid
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import asc, desc, event, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models import Claim, Event, Position, Venue
+from app.schemas.pagination import SortField, SortOrder
 from app.schemas.venue import ClaimCreateRequest, ClaimSearchRequest
 from app.services.ownership import verify_claim_ownership, verify_event_ownership
 from app.services.venue import find_open_event
@@ -135,14 +136,32 @@ async def get_claim_by_token(db: AsyncSession, venue: Venue, guest_token: str) -
     return claim
 
 
-async def list_event_claims(db: AsyncSession, venue: Venue, event_id: uuid.UUID, status: str | None) -> list[Claim]:
+async def list_claims(
+    db: AsyncSession,
+    venue: Venue,
+    event_id: uuid.UUID,
+    status: str | None,
+    source: str | None,
+    offset: int,
+    page_size: int,
+    sort_by: SortField,
+    sort_order: SortOrder,
+) -> list[Claim]:
     """The event's claims, oldest first. Errors: EventNotFoundError."""
-    event = await verify_event_ownership(event_id, db, venue)
-    stmt = (
-        select(Claim).options(selectinload(Claim.position)).where(Claim.event_id == event.id).order_by(Claim.created_at)
-    )
+    stmt = select(Claim).options(selectinload(Claim.position))
+    if event_id is not None:
+        await verify_event_ownership(event_id, db, venue)
+        stmt = stmt.where(Claim.event_id == event.id)
     if status is not None:
         stmt = stmt.where(Claim.status == status)
+    if source is not None:
+        stmt = stmt.where(Claim.source == source)
+    sort_column = getattr(Claim, sort_by.value)
+    if sort_order == SortOrder.desc:
+        stmt = stmt.order_by(desc(sort_column))
+    else:
+        stmt = stmt.order_by(asc(sort_column))
+    stmt = stmt.offset(offset).limit(page_size)
     return list((await db.scalars(stmt)).all())
 
 

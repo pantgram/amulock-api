@@ -4,10 +4,12 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, status
+from sqlalchemy import asc, desc
 
 from app.config.database import DbSession
 from app.dependencies.auth import CurrentVenue
 from app.schemas.common import ClaimStatus
+from app.schemas.pagination import PaginatedResponse, SortField, SortOrder
 from app.schemas.venue import (
     ClaimCreateRequest,
     ClaimResponse,
@@ -44,9 +46,15 @@ async def update_me(data: VenueUpdateRequest, venue: CurrentVenue, db: DbSession
 
 
 @router.get("/events", response_model=list[EventResponse])
-async def list_events(venue: CurrentVenue, db: DbSession):
+async def list_events(
+    venue: CurrentVenue,
+    db: DbSession,
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+):
     """Every event, newest first."""
-    return await venue_service.list_events(db, venue)
+    offset = (page - 1) * page_size
+    return await venue_service.list_events(db, venue, page_size, offset)
 
 
 @router.post("/events", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
@@ -98,17 +106,6 @@ async def delete_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     await venue_service.delete_event(db, venue, event_id)
 
 
-@router.get("/events/{event_id}/claims", response_model=list[ClaimResponse])
-async def list_event_claims(
-    event_id: uuid.UUID,
-    venue: CurrentVenue,
-    db: DbSession,
-    claim_status: Annotated[ClaimStatus | None, Query(alias="status")] = None,
-):
-    """The event's claims, oldest first. Errors: EventNotFoundError."""
-    return await claim_service.list_event_claims(db, venue, event_id, claim_status)
-
-
 # ---------- positions ----------
 
 
@@ -153,6 +150,22 @@ async def create_claim(data: ClaimCreateRequest, venue: CurrentVenue, db: DbSess
 async def search_claims(data: ClaimSearchRequest, venue: CurrentVenue, db: DbSession):
     """Find claims by the guest's phone or email (exact match), newest first. POST keeps contacts out of URLs."""
     return await claim_service.search_claims(db, venue, data)
+
+
+@router.get("/claims", response_model=list[ClaimResponse])
+async def list_claims(
+    venue: CurrentVenue,
+    db: DbSession,
+    status: Annotated[ClaimStatus | None, Query(alias="status")] = None,
+    event_id: Annotated[uuid.UUID | None, Query(alias="eventId")] = None,
+    source: Annotated[str | None, Query(alias="source")] = None,
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    sort_by: SortField = Query(SortField.created_at),
+    sort_order: SortOrder = Query(SortOrder.desc),
+):
+    offset = (page - 1) * page_size
+    return await claim_service.list_claims(db, venue, event_id, status, source, offset, page_size, sort_by, sort_order)
 
 
 @router.get("/claims/by-token/{guest_token}", response_model=ClaimResponse)

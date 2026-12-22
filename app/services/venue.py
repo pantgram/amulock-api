@@ -67,9 +67,15 @@ async def get_current_event(db: AsyncSession, venue: Venue) -> Event:
     return event
 
 
-async def list_events(db: AsyncSession, venue: Venue) -> list[Event]:
+async def list_events(db: AsyncSession, venue: Venue, page_size: int, offset: int) -> list[Event]:
     """Newest first; id breaks ties so the order is stable."""
-    rows = await db.scalars(select(Event).where(Event.venue_id == venue.id).order_by(Event.starts_at.desc(), Event.id))
+    rows = await db.scalars(
+        select(Event)
+        .where(Event.venue_id == venue.id)
+        .order_by(Event.starts_at.desc(), Event.id)
+        .limit(page_size)
+        .offset(offset)
+    )
     return list(rows.all())
 
 
