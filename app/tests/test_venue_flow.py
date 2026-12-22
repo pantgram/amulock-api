@@ -224,6 +224,18 @@ class TestEvents:
         assert len(first) == 2 and first[0]["startsAt"] == first[1]["startsAt"]
         assert [e["id"] for e in second] == [e["id"] for e in first]
 
+    async def test_list_events_pagination(self, client, venue_headers):
+        for _ in range(20):  # 21 with the fixture's open event
+            await client.post(f"{API}/venue/events", headers=venue_headers, json=TONIGHT)
+
+        default_page = (await client.get(f"{API}/venue/events", headers=venue_headers)).json()
+        page_two = (await client.get(f"{API}/venue/events?page=2", headers=venue_headers)).json()
+        too_big = await client.get(f"{API}/venue/events?pageSize=101", headers=venue_headers)
+
+        assert len(default_page) == 20
+        assert len(page_two) == 1  # a short page is the last page
+        assert too_big.status_code == 422
+
     async def test_another_venues_event_is_hidden(self, client, session, venue_headers):
         other = await create_venue(session, name="Other Club")
         theirs = await _current(client, auth_headers_for(other))

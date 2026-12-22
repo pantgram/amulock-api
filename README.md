@@ -105,7 +105,7 @@ delivery rejected) and a short `CONTACT_SECRET_KEY`.
 | GET | `/api/v1/venue/events/current` | Clerk |
 | GET, PATCH, DELETE | `/api/v1/venue/events/{eventId}` | Clerk |
 | POST | `/api/v1/venue/events/{eventId}/open`, `/close` | Clerk |
-| GET | `/api/v1/venue/events/{eventId}/claims?status=` | Clerk |
+| GET | `/api/v1/venue/claims?eventId=&status=&source=&page=&pageSize=&sortBy=&sortOrder=` | Clerk |
 | GET, POST | `/api/v1/venue/positions` | Clerk |
 | PATCH | `/api/v1/venue/positions/{positionId}` | Clerk |
 | POST | `/api/v1/venue/claims` | Clerk |
@@ -117,7 +117,9 @@ delivery rejected) and a short `CONTACT_SECRET_KEY`.
 
 The live OpenAPI spec is served at `/openapi.json` (docs at `/docs`).
 
-Errors are `{"error": "<Name>", "message": "..."}`. Clients switch on `error`, e.g. `EventNotOpenError`, `PositionOccupiedError`, `ClaimWrongStateError`, `NotVenueAccountError`.
+Errors are `{"error": "<Name>", "message": "..."}`. Clients switch on `error`, e.g. `EventNotOpenError`, `PositionOccupiedError`, `ClaimWrongStateError`, `NotVenueAccountError`. `EventNotFoundError` also answers `GET /venue/claims` when `eventId` is unknown or belongs to another venue.
+
+Both listing endpoints (`GET /venue/events`, `GET /venue/claims`) return their newest rows first by default — the per-event claims list used to be oldest first — and paginate with `page`/`pageSize` (1-based, default 20, max 100; a short page is the last one). On the claims list, `sortBy` is `createdAt` (default), `storedAt` or `collectedAt`, `sortOrder` is `desc` (default) or `asc`; nulls sort last and the id breaks ties.
 
 ## Logging
 

@@ -41,7 +41,6 @@ class TestContract:
             "/api/v1/venue/events/{event_id}",
             "/api/v1/venue/events/{event_id}/open",
             "/api/v1/venue/events/{event_id}/close",
-            "/api/v1/venue/events/{event_id}/claims",
             "/api/v1/venue/positions",
             "/api/v1/venue/positions/{position_id}",
             "/api/v1/venue/claims",

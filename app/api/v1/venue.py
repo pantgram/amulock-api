@@ -4,12 +4,10 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, status
-from sqlalchemy import asc, desc
 
 from app.config.database import DbSession
 from app.dependencies.auth import CurrentVenue
-from app.schemas.common import ClaimStatus
-from app.schemas.pagination import PaginatedResponse, SortField, SortOrder
+from app.schemas.common import ClaimSource, ClaimStatus, SortField, SortOrder
 from app.schemas.venue import (
     ClaimCreateRequest,
     ClaimResponse,
@@ -50,9 +48,9 @@ async def list_events(
     venue: CurrentVenue,
     db: DbSession,
     page: int = Query(1, ge=1, description="Page number"),
-    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    page_size: int = Query(20, alias="pageSize", ge=1, le=100, description="Items per page"),
 ):
-    """Every event, newest first."""
+    """The venue's events, newest first, paginated (page/pageSize; a short page is the last)."""
     offset = (page - 1) * page_size
     return await venue_service.list_events(db, venue, page_size, offset)
 
@@ -156,16 +154,21 @@ async def search_claims(data: ClaimSearchRequest, venue: CurrentVenue, db: DbSes
 async def list_claims(
     venue: CurrentVenue,
     db: DbSession,
-    status: Annotated[ClaimStatus | None, Query(alias="status")] = None,
+    claim_status: Annotated[ClaimStatus | None, Query(alias="status")] = None,
+    source: ClaimSource | None = None,
     event_id: Annotated[uuid.UUID | None, Query(alias="eventId")] = None,
-    source: Annotated[str | None, Query(alias="source")] = None,
-    page: int = Query(1, ge=1, description="Page number"),
-    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
-    sort_by: SortField = Query(SortField.created_at),
-    sort_order: SortOrder = Query(SortOrder.desc),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, alias="pageSize", ge=1, le=100),
+    sort_by: SortField = Query(SortField.CREATED_AT, alias="sortBy"),
+    sort_order: SortOrder = Query(SortOrder.DESC, alias="sortOrder"),
 ):
+    """The venue's claims, paginated: one event's (eventId) or every event's. Newest first by
+    default — a change from the old per-event list, which was oldest first; sortBy/sortOrder
+    (nulls last, id tiebreak). Errors: EventNotFoundError (unknown or foreign eventId)."""
     offset = (page - 1) * page_size
-    return await claim_service.list_claims(db, venue, event_id, status, source, offset, page_size, sort_by, sort_order)
+    return await claim_service.list_claims(
+        db, venue, event_id, claim_status, source, offset, page_size, sort_by, sort_order
+    )
 
 
 @router.get("/claims/by-token/{guest_token}", response_model=ClaimResponse)

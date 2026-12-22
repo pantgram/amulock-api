@@ -1,3 +1,4 @@
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import Field, ValidationInfo, field_validator
@@ -11,6 +12,18 @@ EventStatus = Literal["draft", "open", "closed"]
 ClaimStatus = Literal["pending", "stored", "collected", "unclaimed"]
 ContactType = Literal["phone", "email"]
 ClaimSource = Literal["guest", "staff"]
+
+
+class SortOrder(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
+
+
+class SortField(StrEnum):
+    CREATED_AT = "createdAt"
+    STORED_AT = "storedAt"
+    COLLECTED_AT = "collectedAt"
+
 
 Token = Annotated[str, Field(pattern=TOKEN_PATTERN, examples=["c_q3V1bm9HZ0NvYXQxMjM0NQ"])]
 

@@ -12,13 +12,13 @@ and a background task will delete pending claims left too long.
 
 import uuid
 
-from sqlalchemy import asc, desc, event, exists, func, select
+from sqlalchemy import asc, desc, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models import Claim, Event, Position, Venue
-from app.schemas.pagination import SortField, SortOrder
+from app.schemas.common import SortField, SortOrder
 from app.schemas.venue import ClaimCreateRequest, ClaimSearchRequest
 from app.services.ownership import verify_claim_ownership, verify_event_ownership
 from app.services.venue import find_open_event
@@ -136,10 +136,17 @@ async def get_claim_by_token(db: AsyncSession, venue: Venue, guest_token: str) -
     return claim
 
 
+_SORT_COLUMNS = {
+    SortField.CREATED_AT: Claim.created_at,
+    SortField.STORED_AT: Claim.stored_at,
+    SortField.COLLECTED_AT: Claim.collected_at,
+}
+
+
 async def list_claims(
     db: AsyncSession,
     venue: Venue,
-    event_id: uuid.UUID,
+    event_id: uuid.UUID | None,
     status: str | None,
     source: str | None,
     offset: int,
@@ -147,21 +154,23 @@ async def list_claims(
     sort_by: SortField,
     sort_order: SortOrder,
 ) -> list[Claim]:
-    """The event's claims, oldest first. Errors: EventNotFoundError."""
-    stmt = select(Claim).options(selectinload(Claim.position))
+    """The venue's claims, paginated: one event's (event_id) or all of them. Newest first by
+    default — a deliberate change from the old per-event list, which was oldest first; nulls
+    sort last; id breaks ties. Errors: EventNotFoundError."""
+    stmt = _venue_claims().where(Event.venue_id == venue.id)
     if event_id is not None:
-        await verify_event_ownership(event_id, db, venue)
+        event = await verify_event_ownership(event_id, db, venue)
         stmt = stmt.where(Claim.event_id == event.id)
     if status is not None:
         stmt = stmt.where(Claim.status == status)
     if source is not None:
         stmt = stmt.where(Claim.source == source)
-    sort_column = getattr(Claim, sort_by.value)
-    if sort_order == SortOrder.desc:
-        stmt = stmt.order_by(desc(sort_column))
-    else:
-        stmt = stmt.order_by(asc(sort_column))
-    stmt = stmt.offset(offset).limit(page_size)
+    direction = desc if sort_order == SortOrder.DESC else asc
+    stmt = (
+        stmt.order_by(direction(_SORT_COLUMNS[sort_by]).nulls_last(), direction(Claim.id))
+        .offset(offset)
+        .limit(page_size)
+    )
     return list((await db.scalars(stmt)).all())
 
 
