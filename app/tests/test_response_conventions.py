@@ -32,10 +32,12 @@ class TestContract:
 
         assert paths == {
             "/api/v1/health",
+            "/api/v1/health/ready",
             "/api/v1/guest/venues/{venue_token}",
             "/api/v1/guest/claims",
             "/api/v1/guest/claims/{guest_token}",
             "/api/v1/venue/me",
+            "/api/v1/venue/me/rotate-token",
             "/api/v1/venue/events",
             "/api/v1/venue/events/current",
             "/api/v1/venue/events/{event_id}",
@@ -98,6 +100,28 @@ class TestDbSessionScope:
 
 
 class TestErrorFormats:
+    async def test_oversized_body_is_rejected_as_json(self, client):
+        from app.middleware.body_size import BODY_TOO_LARGE_MESSAGE, MAX_BODY_SIZE
+
+        response = await client.post(
+            f"{API}/guest/claims",
+            json={"venueId": "00000000-0000-0000-0000-000000000000", "pad": "x" * MAX_BODY_SIZE},
+        )
+
+        assert response.status_code == 413
+        assert response.json() == {"error": "ContentTooLargeError", "message": BODY_TOO_LARGE_MESSAGE}
+
+    async def test_oversized_chunked_body_is_rejected_as_json(self, client):
+        from app.middleware.body_size import BODY_TOO_LARGE_MESSAGE, MAX_BODY_SIZE
+
+        async def body():
+            yield b"x" * (MAX_BODY_SIZE + 1)
+
+        response = await client.post(f"{API}/guest/claims", content=body())
+
+        assert response.status_code == 413
+        assert response.json() == {"error": "ContentTooLargeError", "message": BODY_TOO_LARGE_MESSAGE}
+
     async def test_validation_error_format(self, client, venue_headers):
         response = await client.post(
             f"{API}/venue/events", headers=venue_headers, json={"name": "", "startsAt": "2026-11-27T22:00:00Z"}

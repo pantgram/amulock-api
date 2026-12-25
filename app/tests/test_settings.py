@@ -23,6 +23,12 @@ WEAK_CONTACT_SECRET_WARNING = (
     "CONTACT_SECRET_KEY is shorter than 32 characters; guest contacts would be encrypted and hashed "
     'under a guessable key. Generate one with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
 )
+SSLMODE_REQUIRE_WARNING = (
+    "DATABASE_URL uses sslmode=require: the connection is encrypted but the server certificate is "
+    "not verified; use verify-full and set DATABASE_SSL_ROOT_CERT to the CA bundle."
+)
+# The shape providers hand out (Neon, RDS, ...): TLS requested, not verified.
+REQUIRE_URL = "postgresql://u:p@ep-x.eu-central-1.aws.neon.tech/app?sslmode=require"
 
 
 def _default(field: str) -> str:
@@ -43,8 +49,9 @@ def _production(monkeypatch, **overrides) -> None:
         monkeypatch.setattr(settings, field, value)
 
 
-def _async_url(database_url: str) -> str:
-    return Settings(database_url=database_url, clerk_secret_key="sk", contact_secret_key="k").async_database_url
+def _async_url(database_url: str, **kwargs) -> str:
+    parsed = Settings(database_url=database_url, clerk_secret_key="sk", contact_secret_key="k", **kwargs)
+    return parsed.async_database_url
 
 
 @pytest.mark.parametrize(
@@ -61,9 +68,19 @@ def test_scheme_becomes_asyncpg(database_url):
 
 
 def test_sslmode_becomes_asyncpg_ssl_and_libpq_params_are_dropped():
+    """Without DATABASE_SSL_ROOT_CERT (the default): sslmode=require still enforces TLS, and the
+    params SQLAlchemy would pass as kwargs asyncpg rejects are dropped."""
     url = _async_url("postgresql://u:p@db.example.com/app?sslmode=require&channel_binding=require&application_name=x")
 
     assert url == "postgresql+asyncpg://u:p@db.example.com/app?application_name=x&ssl=require"
+
+
+def test_a_root_cert_suppresses_the_sslmode_mapping():
+    """With DATABASE_SSL_ROOT_CERT set, the URL never gains an ssl param: the verified SSLContext in
+    connect_args is the only TLS source (SQLAlchemy lets connect_args override the URL query)."""
+    url = _async_url(REQUIRE_URL, database_ssl_root_cert="/certs/ca.pem")
+
+    assert url == "postgresql+asyncpg://u:p@ep-x.eu-central-1.aws.neon.tech/app"
 
 
 def test_explicit_ssl_wins_over_sslmode():
@@ -127,6 +144,29 @@ class TestProductionSetupWarnings:
         _production(monkeypatch, contact_secret_key="change-me")
 
         assert settings.production_setup_warnings() == [WEAK_CONTACT_SECRET_WARNING]
+
+    def test_sslmode_require_without_a_root_cert_warns(self, monkeypatch):
+        """The Neon-style URL: encrypted, but the server certificate is never checked."""
+        _production(monkeypatch, database_url=REQUIRE_URL)
+
+        assert settings.production_setup_warnings() == [SSLMODE_REQUIRE_WARNING]
+
+    def test_sslmode_require_with_a_root_cert_does_not_warn(self, monkeypatch):
+        _production(monkeypatch, database_url=REQUIRE_URL, database_ssl_root_cert="/certs/ca.pem")
+
+        assert settings.production_setup_warnings() == []
+
+    def test_verified_or_unencrypted_urls_do_not_warn(self, monkeypatch):
+        """Only sslmode=require is the half-safe middle: verify-full checks the certificate, and no
+        sslmode at all is a local/plain URL the operator asked for."""
+        for url in (
+            "postgresql://u:p@db.example.com/app?sslmode=verify-full",
+            "postgresql://u:p@db.example.com/app?ssl=require",
+            "postgresql://u:p@db.example.com/app",
+        ):
+            _production(monkeypatch, database_url=url)
+
+            assert settings.production_setup_warnings() == [], url
 
 
 def _settings(clerk_webhook_secret: str) -> Settings:

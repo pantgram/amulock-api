@@ -11,6 +11,14 @@ _DEV_ORIGINS = "http://localhost:5173,http://localhost:5174"
 
 class Settings(BaseSettings):
     database_url: str
+    # Seconds before asyncpg cancels a command on a pooled connection; 0 disables it. A stuck query
+    # then fails its request (a masked 500 with the request ID) instead of pinning a worker on it.
+    # Alembic's env.py builds its own engine without it, so long DDL in migrations is never killed.
+    db_command_timeout: int = 15
+    # Path to a PEM CA bundle for verified TLS to Postgres (certificate chain + hostname, i.e.
+    # verify-full). Empty → whatever DATABASE_URL asks for: sslmode=require stays encrypted but
+    # unverified, which production warns about.
+    database_ssl_root_cert: str = ""
     node_env: str = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     # Logs go to stderr: "text" is readable (local), "json" is one object per line (production).
@@ -74,7 +82,12 @@ class Settings(BaseSettings):
         - Scheme: postgres://, postgresql:// or postgresql+<driver>:// becomes postgresql+asyncpg://
           (otherwise SQLAlchemy loads psycopg, which isn't installed).
         - libpq's sslmode becomes asyncpg's ssl (same values), so sslmode=require still enforces TLS;
-          other libpq-only params, which asyncpg rejects, are dropped.
+          other libpq-only params (sslrootcert, sslcert, sslkey, channel_binding) are dropped:
+          SQLAlchemy would pass them to asyncpg as kwargs it rejects, and a custom CA can only reach
+          asyncpg as an SSLContext in connect_args anyway — that's what DATABASE_SSL_ROOT_CERT
+          builds (app/config/database.py).
+        - With DATABASE_SSL_ROOT_CERT set, sslmode is dropped too, so the verified SSLContext has
+          unambiguous precedence over the URL (SQLAlchemy lets connect_args override the query).
         """
         parsed = urllib.parse.urlparse(self.database_url)
         if parsed.scheme == "postgres" or parsed.scheme.split("+")[0] == "postgresql":
@@ -82,6 +95,8 @@ class Settings(BaseSettings):
         query = urllib.parse.parse_qs(parsed.query)
         sslmode = query.pop("sslmode", None)
         unsupported = {"channel_binding", "sslrootcert", "sslcert", "sslkey"}
+        if self.database_ssl_root_cert:
+            sslmode = None
         filtered = {k: v for k, v in query.items() if k not in unsupported}
         if sslmode and "ssl" not in filtered:
             filtered["ssl"] = sslmode
@@ -116,6 +131,14 @@ class Settings(BaseSettings):
                 "CONTACT_SECRET_KEY is shorter than 32 characters; guest contacts would be encrypted and "
                 'hashed under a guessable key. Generate one with: python -c "import secrets; '
                 'print(secrets.token_urlsafe(32))"'
+            )
+        # Parsed, not substring-searched: sslmode=verify-full (verified on its own) must not match.
+        sslmode = urllib.parse.parse_qs(urllib.parse.urlparse(self.database_url).query).get("sslmode", [])
+        if "require" in sslmode and not self.database_ssl_root_cert:
+            warnings.append(
+                "DATABASE_URL uses sslmode=require: the connection is encrypted but the server "
+                "certificate is not verified; use verify-full and set DATABASE_SSL_ROOT_CERT to the "
+                "CA bundle."
             )
         return warnings
 

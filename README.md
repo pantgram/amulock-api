@@ -10,9 +10,9 @@ Built with **FastAPI**, **SQLAlchemy 2.0 (async)** and **PostgreSQL**, with **Cl
 - **Positions** — the venue's numbered spots (`B-12`, or just `12`), created in ranges, activated or deactivated
 - **Claims** — guests open one from the venue QR (or staff create it), staff store it at the next free position and hand it back at pickup; closing an event marks leftovers as unclaimed
 - **Guest contacts** — phone or email, encrypted at rest, searchable by keyed hash, only ever shown masked
-- **Venues** — one Clerk account per venue; every query is scoped to it
+- **Venues** — one Clerk account per venue; every query is scoped to it; a leaked venue QR can be revoked by rotating its token
 - **Venue accounts** — created and removed by a Svix-signed Clerk webhook (`user.created`, `user.deleted`)
-- **Cross-cutting** — camelCase JSON, consistent `{"error", "message"}` errors, CORS, rate-limited guest endpoints (writes 120/min, reads 600/min per client IP), request IDs and JSON logs
+- **Cross-cutting** — camelCase JSON, consistent `{"error", "message"}` errors, a 64 KiB request body limit (413 in the same format), CORS, rate-limited guest endpoints (writes 120/min, reads 600/min per client IP), request IDs and JSON logs
 
 Out of scope for now: staff users and roles, an Admin app, plans and billing, notifications.
 
@@ -90,17 +90,29 @@ Set every variable explicitly in production (`NODE_ENV="production"`): `DATABASE
 `CLERK_AUTHORIZED_PARTIES` defaults fail closed — they reject every browser origin and Clerk token — so a
 deploy on the defaults looks like an outage. What doesn't fail closed is warned about at startup: those
 defaults, an empty `CLERK_AUTHORIZED_PARTIES` (no `azp` check), an empty `CLERK_WEBHOOK_SECRET` (every
-delivery rejected) and a short `CONTACT_SECRET_KEY`.
+delivery rejected), a short `CONTACT_SECRET_KEY`, and a `DATABASE_URL` with `sslmode=require` but no
+`DATABASE_SSL_ROOT_CERT` (encrypted, but the server certificate is never checked).
+
+Two database settings are safe by default:
+
+- `DB_COMMAND_TIMEOUT` (15s; `0` disables it) — asyncpg cancels any command that runs longer, so a
+  stuck query fails its request as a masked 500 with the request ID instead of pinning a worker.
+  Alembic builds its own engine, so long DDL in migrations is never killed.
+- `DATABASE_SSL_ROOT_CERT` (empty) — a PEM CA bundle path for verified TLS (certificate chain and
+  hostname, i.e. verify-full). When set it overrides any `?sslmode=` in `DATABASE_URL`; empty means
+  the URL decides, which is what the `sslmode=require` warning above is about.
 
 ## API
 
 | Method | Path | Auth |
 |---|---|---|
 | GET | `/api/v1/health` | — |
+| GET | `/api/v1/health/ready` | — |
 | GET | `/api/v1/guest/venues/{venueToken}` | — |
 | POST | `/api/v1/guest/claims` | — |
 | GET | `/api/v1/guest/claims/{guestToken}` | — |
 | GET, PATCH | `/api/v1/venue/me` | Clerk |
+| POST | `/api/v1/venue/me/rotate-token` | Clerk |
 | GET, POST | `/api/v1/venue/events` | Clerk |
 | GET | `/api/v1/venue/events/current` | Clerk |
 | GET, PATCH, DELETE | `/api/v1/venue/events/{eventId}` | Clerk |
@@ -119,13 +131,15 @@ The live OpenAPI spec is served at `/openapi.json` (docs at `/docs`).
 
 Errors are `{"error": "<Name>", "message": "..."}`. Clients switch on `error`, e.g. `EventNotOpenError`, `PositionOccupiedError`, `ClaimWrongStateError`, `NotVenueAccountError`. `EventNotFoundError` also answers `GET /venue/claims` when `eventId` is unknown or belongs to another venue.
 
+Liveness (`GET /health`) never touches the database, so a DB outage doesn't restart the container; readiness (`GET /health/ready`) checks it and answers 503 `ServiceUnavailableError` while it's down. Request bodies over 64 KiB are rejected with 413 `ContentTooLargeError`.
+
 Both listing endpoints (`GET /venue/events`, `GET /venue/claims`) return their newest rows first by default — the per-event claims list used to be oldest first — and paginate with `page`/`pageSize` (1-based, default 20, max 100; a short page is the last one). On the claims list, `sortBy` is `createdAt` (default), `storedAt` or `collectedAt`, `sortOrder` is `desc` (default) or `asc`; nulls sort last and the id breaks ties.
 
 ## Logging
 
 Logs go to stderr, one line per event. `LOG_FORMAT=text` (default) is for reading in a terminal;
 `LOG_FORMAT=json` (set in the Docker image) writes one JSON object per line for log tools. `LOG_LEVEL` sets
-the level (`DEBUG`, `INFO`, ...).
+the level (`DEBUG`, `INFO`, ...) for the app's and uvicorn's loggers.
 
 Every request gets an ID: the caller's `X-Request-ID` header if it is short and plain, otherwise a new one.
 It is returned in the `X-Request-ID` response header (also on 500s) and attached to every log line written
@@ -143,7 +157,7 @@ app/
   api/v1/          routers: health, guest, venue, webhook (Clerk)
   config/          settings, database (auto-commit sessions), logging, rate limiter
   dependencies/    Clerk auth -> current venue
-  middleware/      request ID + access log
+  middleware/      request ID + access log, request body size limit
   models/          venues, positions, events, claims (+ enums)
   schemas/         CamelModel request/response models
   services/        business logic: venue (venue, events, positions), claim (lifecycle), guest (guest app), ownership (scoping/locking helpers)

@@ -19,6 +19,7 @@ from app.utils.errors import (
     EventAlreadyOpenError,
     EventNotOpenError,
     EventWrongStateError,
+    NotFoundError,
     PositionAlreadyExistsError,
 )
 from app.utils.tokens import TokenKind, new_token
@@ -34,6 +35,25 @@ def _violates(exc: IntegrityError, constraint: str) -> bool:
 
 async def update_venue(db: AsyncSession, venue: Venue, data: VenueUpdateRequest) -> Venue:
     venue.name = data.name
+    return venue
+
+
+async def rotate_venue_token(db: AsyncSession, venue: Venue) -> Venue:
+    """Replace the token encoded in the venue QR with a fresh one. A leaked (or lost, once printed) QR is
+    revoked immediately: guests scanning it get VenueNotFoundError ("Unknown venue QR"). Claims guests
+    already opened are unaffected — their c_ token is independent — and the counter devices keep working,
+    because they sign in with Clerk, not the QR. Reprint the QR after rotating.
+
+    Re-reads the venue FOR UPDATE (lock before mutate, as on the events): two devices rotating at once
+    each assign a random token, so the last commit wins and there is no unique risk.
+    """
+    venue = await db.scalar(
+        select(Venue).where(Venue.id == venue.id).with_for_update().execution_options(populate_existing=True)
+    )
+    if venue is None:  # deleted while this request waited on the lock
+        raise NotFoundError("Venue not found")
+    venue.venue_token = new_token(TokenKind.VENUE)
+    await db.flush()
     return venue
 
 

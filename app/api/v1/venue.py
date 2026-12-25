@@ -40,6 +40,13 @@ async def update_me(data: VenueUpdateRequest, venue: CurrentVenue, db: DbSession
     return await venue_service.update_venue(db, venue, data)
 
 
+@router.post("/me/rotate-token", response_model=VenueResponse)
+async def rotate_token(venue: CurrentVenue, db: DbSession):
+    """Replace the venue QR's token: the old QR dies at once (reprint it), claims guests already opened
+    are unaffected, and the counter devices keep working (they sign in with Clerk)."""
+    return await venue_service.rotate_venue_token(db, venue)
+
+
 # ---------- events ----------
 
 

@@ -73,6 +73,51 @@ class TestVenueProfile:
         assert response.status_code == 401
 
 
+class TestVenueTokenRotation:
+    async def test_a_new_token_is_returned(self, client, venue, venue_headers):
+        old_token = venue.venue_token
+
+        response = await client.post(f"{API}/venue/me/rotate-token", headers=venue_headers)
+
+        assert response.status_code == 200
+        assert response.json()["venueToken"] != old_token
+        mine = await client.get(f"{API}/venue/me", headers=venue_headers)
+        assert mine.json()["venueToken"] == response.json()["venueToken"]
+
+    async def test_the_old_qr_dies_and_the_new_one_works(self, client, venue, venue_headers):
+        old_token = venue.venue_token
+        new_token = (await client.post(f"{API}/venue/me/rotate-token", headers=venue_headers)).json()["venueToken"]
+
+        dead = await client.get(f"{API}/guest/venues/{old_token}")
+        assert dead.status_code == 404
+        assert dead.json() == {"error": "VenueNotFoundError", "message": "Unknown venue QR"}
+
+        alive = await client.get(f"{API}/guest/venues/{new_token}")
+        assert alive.status_code == 200
+        assert alive.json()["venueName"] == venue.name
+
+    async def test_claims_opened_before_the_rotation_keep_their_guest_token(self, client, venue, venue_headers):
+        page = await client.get(f"{API}/guest/venues/{venue.venue_token}")
+        assert page.status_code == 200
+        claim = (
+            await client.post(
+                f"{API}/guest/claims",
+                json={"venueId": str(venue.id), "contactType": "email", "contact": "guest@example.com"},
+            )
+        ).json()
+
+        await client.post(f"{API}/venue/me/rotate-token", headers=venue_headers)
+
+        polled = await client.get(f"{API}/guest/claims/{claim['guestToken']}")
+        assert polled.status_code == 200
+        assert polled.json()["guestToken"] == claim["guestToken"]
+
+    async def test_requires_venue_login(self, client):
+        response = await client.post(f"{API}/venue/me/rotate-token")
+
+        assert response.status_code == 401
+
+
 def _rs256(signing_key, sub, azp="http://localhost:5174", expires_in=3600) -> str:
     """A Clerk-shaped session token, signed the way Clerk signs real ones."""
     now = int(datetime.now(timezone.utc).timestamp())

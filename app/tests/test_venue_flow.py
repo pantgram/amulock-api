@@ -286,6 +286,14 @@ class TestPositions:
         assert response.status_code == 409
         assert response.json() == {"error": "PositionAlreadyExistsError", "message": "Position A-3 already exists"}
 
+    async def test_numbers_over_9999_are_rejected(self, client, venue_headers):
+        """fromNumber and toNumber are capped at 9999, so a typo (10000) can't create a stray range."""
+        for numbers in ({"fromNumber": 10000}, {"fromNumber": 1, "toNumber": 10000}):
+            response = await client.post(f"{API}/venue/positions", headers=venue_headers, json={"zone": "B", **numbers})
+
+            assert response.status_code == 422
+            assert response.json()["error"] == "ValidationError"
+
     async def test_deactivate(self, client, venue_headers):
         position = (await client.get(f"{API}/venue/positions", headers=venue_headers)).json()[0]
 

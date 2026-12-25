@@ -4,6 +4,7 @@ import logging
 import pytest
 
 from app.config.logging_config import JsonFormatter, RequestIdFilter, logger, request_id_var
+from app.config.settings import settings
 from app.tests.conftest import API
 
 
@@ -55,6 +56,17 @@ async def test_500_response_carries_request_id(client, venue_headers, monkeypatc
     response = await client.get(f"{API}/venue/events", headers=venue_headers)
     assert response.status_code == 500
     assert response.headers["X-Request-ID"]
+
+
+def test_log_level_applies_to_uvicorn_too():
+    """Configured at import: _configure sets the level on the app's and uvicorn's loggers alike, so
+    LOG_LEVEL governs uvicorn's lines too. The access logger stays disabled (the middleware logs the
+    requests instead, with the tokens masked)."""
+    level = logging.getLevelName(settings.log_level)
+
+    assert logging.getLogger("amulock").getEffectiveLevel() == level
+    assert logging.getLogger("uvicorn").getEffectiveLevel() == level
+    assert logging.getLogger("uvicorn.access").disabled
 
 
 def test_json_formatter():

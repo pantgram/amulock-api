@@ -2,9 +2,11 @@ import uuid
 from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
+from cryptography.fernet import InvalidToken
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.config.database import Base
+from app.config.logging_config import logger
 from app.models.base import uuid_pk
 from app.models.enums import claim_source_enum, claim_status_enum, contact_type_enum
 from app.utils import contact
@@ -63,4 +65,8 @@ class Claim(Base):
         """Masked contact for staff screens, e.g. "+30•••••4567" or "a•••@example.com"."""
         if self.contact_encrypted is None:
             return None
-        return contact.mask(self.contact_type, contact.decrypt(self.contact_encrypted))
+        try:
+            return contact.mask(self.contact_type, contact.decrypt(self.contact_encrypted))
+        except InvalidToken:
+            logger.exception("Failed to decrypt contact")
+            return None
