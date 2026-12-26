@@ -18,7 +18,9 @@ _ERROR_NAMES_BY_STATUS = {
     404: "NotFoundError",
     405: "MethodNotAllowedError",
     409: "ConflictError",
+    413: "ContentTooLargeError",
     422: "ValidationError",
+    503: "ServiceUnavailableError",
 }
 
 
@@ -58,11 +60,11 @@ class InternalServerError(AppError):
         super().__init__(500, message)
 
 
-class NotImplementedYetError(AppError):
-    """Endpoint agreed in the contract but not built yet."""
+class ServiceUnavailableError(AppError):
+    """The service can't handle requests right now (a dependency is down) — not an app bug."""
 
-    def __init__(self, message: str = "Not implemented yet"):
-        super().__init__(501, message)
+    def __init__(self, message: str = "Service Unavailable"):
+        super().__init__(503, message)
 
 
 # --- Domain errors: specific names so the Guest and Venue apps can switch on them ---
@@ -94,7 +96,7 @@ class ClaimNotFoundError(NotFoundError):
 
 
 class EventNotOpenError(ConflictError):
-    def __init__(self, message: str = "The cloakroom isn't open"):
+    def __init__(self, message: str = "There is no open event at this venue"):
         super().__init__(message)
 
 
@@ -104,7 +106,7 @@ class EventAlreadyOpenError(ConflictError):
 
 
 class EventWrongStateError(ConflictError):
-    """The change isn't allowed from the event's current status (e.g. reopening a closed event)."""
+    """The change isn't allowed from the event's current status (e.g. editing a closed event)."""
 
     def __init__(self, message: str = "Not allowed in the event's current status"):
         super().__init__(message)
@@ -137,15 +139,18 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     )
 
 
+def error_response(status_code: int, message: str) -> JSONResponse:
+    """The {"error", "message"} shape for a plain status code (no AppError subclass). Middleware
+    outside the exception handlers (body_size) uses it too, so every error answer is the same JSON."""
+    error_name = _ERROR_NAMES_BY_STATUS.get(status_code)
+    if error_name is None:
+        # Named statuses win; every other 5xx is masked as a generic 500-style name.
+        error_name = "InternalServerError" if status_code >= 500 else "HttpError"
+    return JSONResponse(status_code=status_code, content={"error": error_name, "message": message})
+
+
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
-    if exc.status_code >= 500:
-        error_name = "InternalServerError"
-    else:
-        error_name = _ERROR_NAMES_BY_STATUS.get(exc.status_code, "HttpError")
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"error": error_name, "message": str(exc.detail)},
-    )
+    return error_response(exc.status_code, str(exc.detail))
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

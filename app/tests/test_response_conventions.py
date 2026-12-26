@@ -18,8 +18,12 @@ class TestCamelCaseResponses:
         spec = (await client.get("/openapi.json")).json()
         for path, methods in spec["paths"].items():
             for method, operation in methods.items():
-                ok = next((r for code, r in operation["responses"].items() if code.startswith("2")), None)
-                assert ok is not None and ok.get("content"), f"{method.upper()} {path} has no response model"
+                code, ok = next(((c, r) for c, r in operation["responses"].items() if c.startswith("2")), (None, None))
+                assert ok is not None, f"{method.upper()} {path} has no success response"
+                if code == "204":  # No Content has no body to model; the spec forbids documenting one.
+                    assert "content" not in ok, f"{method.upper()} {path} documents a body on a 204"
+                else:
+                    assert ok.get("content"), f"{method.upper()} {path} has no response model"
 
 
 class TestContract:
@@ -28,16 +32,17 @@ class TestContract:
 
         assert paths == {
             "/api/v1/health",
+            "/api/v1/health/ready",
             "/api/v1/guest/venues/{venue_token}",
             "/api/v1/guest/claims",
             "/api/v1/guest/claims/{guest_token}",
             "/api/v1/venue/me",
+            "/api/v1/venue/me/rotate-token",
             "/api/v1/venue/events",
             "/api/v1/venue/events/current",
             "/api/v1/venue/events/{event_id}",
             "/api/v1/venue/events/{event_id}/open",
             "/api/v1/venue/events/{event_id}/close",
-            "/api/v1/venue/events/{event_id}/claims",
             "/api/v1/venue/positions",
             "/api/v1/venue/positions/{position_id}",
             "/api/v1/venue/claims",
@@ -45,6 +50,7 @@ class TestContract:
             "/api/v1/venue/claims/by-token/{guest_token}",
             "/api/v1/venue/claims/{claim_id}",
             "/api/v1/venue/claims/{claim_id}/store",
+            "/api/v1/venue/claims/{claim_id}/move",
             "/api/v1/venue/claims/{claim_id}/collect",
             "/api/v1/webhooks/clerk",
         }
@@ -95,6 +101,28 @@ class TestDbSessionScope:
 
 
 class TestErrorFormats:
+    async def test_oversized_body_is_rejected_as_json(self, client):
+        from app.middleware.body_size import BODY_TOO_LARGE_MESSAGE, MAX_BODY_SIZE
+
+        response = await client.post(
+            f"{API}/guest/claims",
+            json={"venueId": "00000000-0000-0000-0000-000000000000", "pad": "x" * MAX_BODY_SIZE},
+        )
+
+        assert response.status_code == 413
+        assert response.json() == {"error": "ContentTooLargeError", "message": BODY_TOO_LARGE_MESSAGE}
+
+    async def test_oversized_chunked_body_is_rejected_as_json(self, client):
+        from app.middleware.body_size import BODY_TOO_LARGE_MESSAGE, MAX_BODY_SIZE
+
+        async def body():
+            yield b"x" * (MAX_BODY_SIZE + 1)
+
+        response = await client.post(f"{API}/guest/claims", content=body())
+
+        assert response.status_code == 413
+        assert response.json() == {"error": "ContentTooLargeError", "message": BODY_TOO_LARGE_MESSAGE}
+
     async def test_validation_error_format(self, client, venue_headers):
         response = await client.post(
             f"{API}/venue/events", headers=venue_headers, json={"name": "", "startsAt": "2026-11-27T22:00:00Z"}
@@ -113,7 +141,7 @@ class TestErrorFormats:
         response = await client.get(f"{API}/venue/events/current", headers=auth_headers_for(venue))
 
         assert response.status_code == 409
-        assert response.json() == {"error": "EventNotOpenError", "message": "The cloakroom isn't open"}
+        assert response.json() == {"error": "EventNotOpenError", "message": "There is no open event at this venue"}
 
     async def test_unknown_route_returns_404(self, client):
         response = await client.get(f"{API}/does-not-exist")

@@ -111,6 +111,20 @@ class TestUserDeleted:
         assert await venue_of(session, clerk_id) is None
         assert await session.scalar(select(Position).where(Position.venue_id == venue_id)) is None
 
+    async def test_removes_a_venue_whose_only_event_was_a_deleted_draft(self, client, session):
+        venue = await create_venue(session, event_status=None)
+        headers = auth_headers_for(venue)
+        created = await client.post(
+            f"{API}/venue/events", headers=headers, json={"name": "Tonight", "startsAt": "2026-11-27T22:00:00Z"}
+        )
+        deleted = await client.delete(f"{API}/venue/events/{created.json()['id']}", headers=headers)
+        assert deleted.status_code == 204
+
+        response = await client.post(URL, **signed(user_event("user.deleted", venue.clerk_id, deleted=True)))
+
+        assert response.status_code == 200
+        assert await venue_of(session, venue.clerk_id) is None
+
     async def test_keeps_a_venue_with_events(self, client, session):
         venue = await create_venue(session, event_status="open")
         response = await client.post(URL, **signed(user_event("user.deleted", venue.clerk_id, deleted=True)))

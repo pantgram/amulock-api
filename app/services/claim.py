@@ -12,12 +12,13 @@ and a background task will delete pending claims left too long.
 
 import uuid
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import asc, desc, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import contains_eager, selectinload
+from sqlalchemy.orm import selectinload
 
 from app.models import Claim, Event, Position, Venue
+from app.schemas.common import SortField, SortOrder
 from app.schemas.venue import ClaimCreateRequest, ClaimSearchRequest
 from app.services.ownership import verify_claim_ownership, verify_event_ownership
 from app.services.venue import find_open_event
@@ -37,7 +38,7 @@ SEARCH_LIMIT = 50
 
 def _venue_claims():
     """Claims joined to their event, so queries can filter by Event.venue_id."""
-    return select(Claim).join(Claim.event).options(contains_eager(Claim.event), selectinload(Claim.position))
+    return select(Claim).join(Claim.event).options(selectinload(Claim.position))
 
 
 async def _lock_event_of_claim(db: AsyncSession, venue: Venue, claim_id: uuid.UUID) -> None:
@@ -89,11 +90,12 @@ async def _store(db: AsyncSession, venue: Venue, claim: Claim, position_id: uuid
     claim.position_id = position.id
     claim.status = "stored"
     claim.stored_at = func.now()
+    label = position.label
     try:
         await db.flush()
     except IntegrityError:
         # Another attendant stored a claim on the same position a moment ago (claims_one_per_position).
-        raise PositionOccupiedError(f"{position.label} was just taken; try again")
+        raise PositionOccupiedError(f"{label} was just taken; try again")
 
 
 # ---------- Venue app ----------
@@ -134,12 +136,41 @@ async def get_claim_by_token(db: AsyncSession, venue: Venue, guest_token: str) -
     return claim
 
 
-async def list_event_claims(db: AsyncSession, venue: Venue, event_id: uuid.UUID, status: str | None) -> list[Claim]:
-    """The event's claims, oldest first. Errors: EventNotFoundError."""
-    event = await verify_event_ownership(event_id, db, venue)
-    stmt = _venue_claims().where(Claim.event_id == event.id).order_by(Claim.created_at)
+_SORT_COLUMNS = {
+    SortField.CREATED_AT: Claim.created_at,
+    SortField.STORED_AT: Claim.stored_at,
+    SortField.COLLECTED_AT: Claim.collected_at,
+}
+
+
+async def list_claims(
+    db: AsyncSession,
+    venue: Venue,
+    event_id: uuid.UUID | None,
+    status: str | None,
+    source: str | None,
+    offset: int,
+    page_size: int,
+    sort_by: SortField,
+    sort_order: SortOrder,
+) -> list[Claim]:
+    """The venue's claims, paginated: one event's (event_id) or all of them. Newest first by
+    default — a deliberate change from the old per-event list, which was oldest first; nulls
+    sort last; id breaks ties. Errors: EventNotFoundError."""
+    stmt = _venue_claims().where(Event.venue_id == venue.id)
+    if event_id is not None:
+        event = await verify_event_ownership(event_id, db, venue)
+        stmt = stmt.where(Claim.event_id == event.id)
     if status is not None:
         stmt = stmt.where(Claim.status == status)
+    if source is not None:
+        stmt = stmt.where(Claim.source == source)
+    direction = desc if sort_order == SortOrder.DESC else asc
+    stmt = (
+        stmt.order_by(direction(_SORT_COLUMNS[sort_by]).nulls_last(), direction(Claim.id))
+        .offset(offset)
+        .limit(page_size)
+    )
     return list((await db.scalars(stmt)).all())
 
 
@@ -167,6 +198,28 @@ async def store_claim(db: AsyncSession, venue: Venue, claim_id: uuid.UUID, posit
     if claim.status != "pending":
         raise ClaimWrongStateError(f"Only a pending claim can be stored; this one is {claim.status}")
     await _store(db, venue, claim, position_id)
+    return await verify_claim_ownership(claim.id, db, venue)
+
+
+async def move_claim(db: AsyncSession, venue: Venue, claim_id: uuid.UUID, position_id: uuid.UUID) -> Claim:
+    """Move a stored claim to another position; a no-op if it's already there.
+
+    Errors: ClaimNotFoundError, ClaimWrongStateError, PositionNotFoundError, PositionOccupiedError.
+    """
+    await _lock_event_of_claim(db, venue, claim_id)
+    claim = await verify_claim_ownership(claim_id, db, venue, for_update=True)
+    if claim.status != "stored":
+        raise ClaimWrongStateError(f"Only a stored claim can be moved; this one is {claim.status}")
+    if claim.position_id == position_id:
+        return claim
+    position = await _pick_position(db, venue, claim.event_id, position_id)
+    label = position.label
+    claim.position_id = position.id
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Another attendant stored or moved a claim onto the target a moment ago (claims_one_per_position).
+        raise PositionOccupiedError(f"{label} was just taken; try again")
     return await verify_claim_ownership(claim.id, db, venue)
 
 

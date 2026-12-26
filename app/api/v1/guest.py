@@ -1,5 +1,5 @@
-"""Guest app endpoints. No auth: the venue token opens a claim, and holding the guest token is the
-authorization for that one claim."""
+"""Guest app endpoints. No auth: the venue token opens the venue page, and holding the guest token is
+the authorization for that one claim."""
 
 from typing import Annotated
 
@@ -29,7 +29,7 @@ async def get_venue(request: Request, venue_token: TokenPath, db: DbSession):
 async def create_claim(request: Request, data: GuestClaimCreate, db: DbSession):
     """A pending claim in the venue's open event; staff store it at drop-off.
 
-    Errors: VenueNotFoundError, EventNotOpenError.
+    Errors: EventNotOpenError.
     """
     return await guest_service.create_guest_claim(db, data)
 

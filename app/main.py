@@ -11,6 +11,7 @@ from app.config.database import engine
 from app.config.limiter import limiter
 from app.config.logging_config import logger
 from app.config.settings import settings
+from app.middleware.body_size import BodySizeLimitMiddleware
 from app.middleware.request_id import request_id_and_access_log
 from app.utils.errors import (
     AppError,
@@ -47,6 +48,11 @@ app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.add_exception_handler(AppError, app_error_handler)
 app.add_exception_handler(Exception, generic_error_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
+# Registered first, so it runs innermost (before CORS is added, which wraps it): its 413 for an
+# oversized body then passes through CORS and the access log like every response (CORS headers,
+# X-Request-ID), and chunked bodies over the limit raise below the app's exception handlers, which
+# format them as the same JSON. FastAPI's own max_body_size would answer canned plain text instead.
+app.add_middleware(BodySizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     # A list, never a bare string: Starlette would match origins as substrings of it (and match nothing).

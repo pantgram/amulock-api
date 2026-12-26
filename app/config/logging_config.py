@@ -48,12 +48,14 @@ def _configure() -> None:
     else:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s [%(request_id)s] %(message)s"))
 
-    # Our logger and uvicorn's ("uvicorn.error" passes its records up to "uvicorn") share the one handler.
+    # Our logger and uvicorn's ("uvicorn.error" passes its records up to "uvicorn") share the one handler
+    # and the level: LOG_LEVEL applies to both. Uvicorn configures its loggers before importing the app,
+    # so this re-handling wins.
     for name in ("amulock", "uvicorn"):
         named = logging.getLogger(name)
         named.handlers = [handler]
         named.propagate = False
-    logger.setLevel(settings.log_level)
+        named.setLevel(settings.log_level)
 
     # uvicorn's access log prints raw paths, which contain guest tokens. The middleware logs requests
     # instead, with the tokens masked.

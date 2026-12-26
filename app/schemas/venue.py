@@ -76,8 +76,8 @@ class PositionCreateRequest(CamelModel):
     """Create positions `fromNumber`..`toNumber` (inclusive) in one zone."""
 
     zone: str = Field("", max_length=20, description='Empty for venues without zones; labels are then just "12".')
-    from_number: int = Field(ge=1)
-    to_number: int | None = Field(None, ge=1, description="Defaults to fromNumber.")
+    from_number: int = Field(ge=1, le=9999, description="The first position number to create (inclusive).")
+    to_number: int | None = Field(None, ge=1, le=9999, description="Defaults to fromNumber.")
 
     @model_validator(mode="after")
     def _check_range(self):
@@ -122,6 +122,10 @@ class ClaimCreateRequest(ContactInput):
 
 class ClaimStoreRequest(CamelModel):
     position_id: uuid.UUID | None = Field(None, description="Omit to use the next free position.")
+
+
+class ClaimMoveRequest(CamelModel):
+    position_id: uuid.UUID = Field(description="The position the stored claim moves to.")
 
 
 class ClaimSearchRequest(ContactInput):

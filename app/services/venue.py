@@ -19,6 +19,7 @@ from app.utils.errors import (
     EventAlreadyOpenError,
     EventNotOpenError,
     EventWrongStateError,
+    NotFoundError,
     PositionAlreadyExistsError,
 )
 from app.utils.tokens import TokenKind, new_token
@@ -34,6 +35,24 @@ def _violates(exc: IntegrityError, constraint: str) -> bool:
 
 async def update_venue(db: AsyncSession, venue: Venue, data: VenueUpdateRequest) -> Venue:
     venue.name = data.name
+    return venue
+
+
+async def rotate_venue_token(db: AsyncSession, venue: Venue) -> Venue:
+    """Replace the token encoded in the venue QR with a fresh one. A leaked (or lost, once printed) QR is
+    revoked immediately: guests scanning it get VenueNotFoundError ("Unknown venue QR"). Claims guests
+    already opened are unaffected — their c_ token is independent — and the counter devices keep working,
+    because they sign in with Clerk, not the QR. Reprint the QR after rotating.
+
+    Re-reads the venue FOR UPDATE (lock before mutate, as on the events): two devices rotating at once
+    each assign a random token, so the last commit wins and there is no unique risk.
+    """
+    venue = await db.scalar(
+        select(Venue).where(Venue.id == venue.id).with_for_update().execution_options(populate_existing=True)
+    )
+    if venue is None:  # deleted while this request waited on the lock
+        raise NotFoundError("Venue not found")
+    venue.venue_token = new_token(TokenKind.VENUE)
     await db.flush()
     return venue
 
@@ -45,6 +64,10 @@ async def update_venue(db: AsyncSession, venue: Venue, data: VenueUpdateRequest)
 # freely while the event is open; a close waits for the claims in flight, and claims that arrive during a
 # close wait for it and then see the event closed. Always lock the event before its claims, never after:
 # the other order deadlocks with close_event.
+# Every change to an event row (update, open, close, delete) takes it FOR UPDATE, so a request that waited
+# for the lock re-reads the row: it sees the new status, or that the event was deleted (EventNotFoundError
+# rather than an UPDATE that matches no row). open_event and delete_event count the event's claims once they
+# hold the lock, so the count is stable while they decide on it.
 
 
 async def find_open_event(db: AsyncSession, venue_id: uuid.UUID, lock: bool = False) -> Event | None:
@@ -64,9 +87,15 @@ async def get_current_event(db: AsyncSession, venue: Venue) -> Event:
     return event
 
 
-async def list_events(db: AsyncSession, venue: Venue) -> list[Event]:
+async def list_events(db: AsyncSession, venue: Venue, page_size: int, offset: int) -> list[Event]:
     """Newest first; id breaks ties so the order is stable."""
-    rows = await db.scalars(select(Event).where(Event.venue_id == venue.id).order_by(Event.starts_at.desc(), Event.id))
+    rows = await db.scalars(
+        select(Event)
+        .where(Event.venue_id == venue.id)
+        .order_by(Event.starts_at.desc(), Event.id)
+        .limit(page_size)
+        .offset(offset)
+    )
     return list(rows.all())
 
 
@@ -86,7 +115,7 @@ async def create_event(db: AsyncSession, venue: Venue, data: EventCreateRequest)
 
 async def update_event(db: AsyncSession, venue: Venue, event_id: uuid.UUID, data: EventUpdateRequest) -> Event:
     """Errors: EventNotFoundError, EventWrongStateError (closed)."""
-    event = await verify_event_ownership(event_id, db, venue)
+    event = await verify_event_ownership(event_id, db, venue, for_update=True)
     if event.status == "closed":
         raise EventWrongStateError("A closed event can't be edited")
     changes = data.model_dump(exclude_unset=True)
@@ -100,13 +129,22 @@ async def update_event(db: AsyncSession, venue: Venue, event_id: uuid.UUID, data
     return event
 
 
+async def _has_claims(db: AsyncSession, event_id: uuid.UUID) -> bool:
+    """Whether the event holds any claim, in any status. Call it with the event locked FOR UPDATE: a new
+    claim then can't appear, because creating one needs the open event and a shared lock on it."""
+    return bool(await db.scalar(select(func.count()).select_from(Claim).where(Claim.event_id == event_id)))
+
+
 async def open_event(db: AsyncSession, venue: Venue, event_id: uuid.UUID) -> Event:
-    """draft → open. Errors: EventNotFoundError, EventWrongStateError, EventAlreadyOpenError."""
-    event = await verify_event_ownership(event_id, db, venue)
+    """draft → open, or closed → open while the event holds no claims. Errors: EventNotFoundError,
+    EventWrongStateError (closed, with claims), EventAlreadyOpenError."""
+    event = await verify_event_ownership(event_id, db, venue, for_update=True)
     if event.status == "open":
         raise EventAlreadyOpenError()
-    if event.status != "draft":
-        raise EventWrongStateError(f"Only a draft event can be opened; this one is {event.status}")
+    if event.status == "closed":
+        if await _has_claims(db, event.id):
+            raise EventWrongStateError("A closed event with claims can't be reopened")
+        event.closed_at = None
     event.status = "open"
     event.opened_at = func.now()
     try:
@@ -141,6 +179,24 @@ async def close_event(db: AsyncSession, venue: Venue, event_id: uuid.UUID) -> Ev
     await db.flush()
     await db.refresh(event)
     return event
+
+
+async def delete_event(db: AsyncSession, venue: Venue, event_id: uuid.UUID) -> None:
+    """Remove an event for good: a draft, or a closed event that holds no claims. An open event must be
+    closed first; a closed event with claims is kept, because its claims hold guest contacts until contact
+    retention is built (as in remove_venue_for_account).
+
+    Errors: EventNotFoundError, EventWrongStateError (open, or closed with claims).
+    """
+    event = await verify_event_ownership(event_id, db, venue, for_update=True)
+    if event.status == "open":
+        raise EventWrongStateError("An open event can't be deleted; close it first")
+    if event.status == "closed" and await _has_claims(db, event.id):
+        raise EventWrongStateError("A closed event with claims can't be deleted")
+    # A draft never had claims (they're only created in the open event). Should one exist anyway, the
+    # foreign key from claims refuses the delete rather than dropping a guest's contact with the event.
+    await db.delete(event)
+    await db.flush()
 
 
 # ---------- positions ----------
@@ -219,9 +275,10 @@ async def create_venue_for_account(db: AsyncSession, clerk_id: str) -> Venue:
 
 
 async def remove_venue_for_account(db: AsyncSession, clerk_id: str) -> bool:
-    """Delete the account's venue and its positions, but only if it never had an event: events hold
-    claims and guest contacts, which are kept until contact retention is built. Returns whether it
-    was deleted (False also when the account has no venue)."""
+    """Delete the account's venue and its positions, but only if it holds no events (a venue gets there by
+    deleting its drafts and its empty closed events): events hold claims and guest contacts, which are kept
+    until contact retention is built. Returns whether it was deleted (False also when the account has no
+    venue)."""
     venue = await find_venue_by_clerk_id(db, clerk_id)
     if venue is None:
         return False

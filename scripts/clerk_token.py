@@ -10,8 +10,8 @@ active session if there is one, otherwise creates one. Creating sessions from th
 on development instances (sk_test_...).
 
 Tokens minted this way carry no `azp` claim, so the API rejects them while CLERK_AUTHORIZED_PARTIES
-is set. `.env.example` sets it to the dev Venue origin; set it to "" in your local `.env` to use
-script-minted tokens.
+is set. Unset, CLERK_AUTHORIZED_PARTIES defaults to the local origins; set it to "" in your local `.env`
+to use script-minted tokens (they carry no `azp`).
 """
 
 import argparse

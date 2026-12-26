@@ -56,7 +56,10 @@ async def clerk_webhook(request: Request, db: DbSession):
     data = event.get("data")
     if not isinstance(data, dict):
         data = {}
+
     clerk_id = data.get("id")
+    if not isinstance(clerk_id, str):
+        clerk_id = None
 
     if not event_type or not clerk_id:
         logger.warning("Webhook ignored: missing type or data.id")
