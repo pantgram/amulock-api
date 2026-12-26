@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     # Per client IP on the two guest GETs (venue QR scan, claim polling). Higher than the write limit:
     # guests polling their claim screen behind one NAT (the venue's Wi-Fi) share this budget.
     guest_read_rate_limit: str = "600/minute"
+    # Per client IP across all Venue endpoints. Generous: a venue's counter devices share one public
+    # IP, and a device polling the claims list every second is legitimate traffic. Behind a reverse
+    # proxy, set FORWARDED_ALLOW_IPS (read by uvicorn) so the real client IP is used.
+    venue_rate_limit: str = "600/minute"
 
     @field_validator("clerk_webhook_secret")
     @classmethod

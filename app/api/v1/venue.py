@@ -3,9 +3,11 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, status
+from fastapi import APIRouter, Path, Query, Request, status
 
 from app.config.database import DbSession
+from app.config.limiter import limiter
+from app.config.settings import settings
 from app.dependencies.auth import CurrentVenue
 from app.schemas.common import ClaimSource, ClaimStatus, SortField, SortOrder
 from app.schemas.venue import (
@@ -31,18 +33,21 @@ router = APIRouter(prefix="/venue", tags=["Venue"])
 
 
 @router.get("/me", response_model=VenueResponse)
-async def get_me(venue: CurrentVenue):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def get_me(request: Request, venue: CurrentVenue):
     return venue
 
 
 @router.patch("/me", response_model=VenueResponse)
-async def update_me(data: VenueUpdateRequest, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def update_me(request: Request, data: VenueUpdateRequest, venue: CurrentVenue, db: DbSession):
     """Set the venue's name (new accounts start as "New venue")."""
     return await venue_service.update_venue(db, venue, data)
 
 
 @router.post("/me/rotate-token", response_model=VenueResponse)
-async def rotate_token(venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def rotate_token(request: Request, venue: CurrentVenue, db: DbSession):
     """Replace the venue QR's token: the old QR dies at once (reprint it), claims guests already opened
     are unaffected, and the counter devices keep working (they sign in with Clerk)."""
     return await venue_service.rotate_venue_token(db, venue)
@@ -52,7 +57,9 @@ async def rotate_token(venue: CurrentVenue, db: DbSession):
 
 
 @router.get("/events", response_model=list[EventResponse])
+@limiter.limit(lambda: settings.venue_rate_limit)
 async def list_events(
+    request: Request,
     venue: CurrentVenue,
     db: DbSession,
     page: int = Query(1, ge=1, description="Page number"),
@@ -64,38 +71,46 @@ async def list_events(
 
 
 @router.post("/events", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
-async def create_event(data: EventCreateRequest, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def create_event(request: Request, data: EventCreateRequest, venue: CurrentVenue, db: DbSession):
     """Create a draft event. Open it with POST /events/{eventId}/open."""
     return await venue_service.create_event(db, venue, data)
 
 
 @router.get("/events/current", response_model=EventResponse)
-async def get_current_event(venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def get_current_event(request: Request, venue: CurrentVenue, db: DbSession):
     """The open event. Errors: EventNotOpenError."""
     return await venue_service.get_current_event(db, venue)
 
 
 @router.get("/events/{event_id}", response_model=EventResponse)
-async def get_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def get_event(request: Request, event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     """Errors: EventNotFoundError."""
     return await venue_service.get_event(db, venue, event_id)
 
 
 @router.patch("/events/{event_id}", response_model=EventResponse)
-async def update_event(event_id: uuid.UUID, data: EventUpdateRequest, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def update_event(
+    request: Request, event_id: uuid.UUID, data: EventUpdateRequest, venue: CurrentVenue, db: DbSession
+):
     """Errors: EventNotFoundError, EventWrongStateError (closed)."""
     return await venue_service.update_event(db, venue, event_id, data)
 
 
 @router.post("/events/{event_id}/open", response_model=EventResponse)
-async def open_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def open_event(request: Request, event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     """Open the cloakroom: a draft, or a closed event that holds no claims. Errors: EventNotFoundError,
     EventWrongStateError (closed, with claims), EventAlreadyOpenError."""
     return await venue_service.open_event(db, venue, event_id)
 
 
 @router.post("/events/{event_id}/close", response_model=EventResponse)
-async def close_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def close_event(request: Request, event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     """Close the cloakroom: stored claims become unclaimed, pending ones are deleted.
 
     Errors: EventNotFoundError, EventNotOpenError.
@@ -104,7 +119,8 @@ async def close_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
 
 
 @router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def delete_event(request: Request, event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     """Delete an event for good: a draft, or a closed event that holds no claims. An open event must be
     closed first; a closed event with claims is kept. Errors: EventNotFoundError, EventWrongStateError
     (open, or closed with claims).
@@ -116,19 +132,23 @@ async def delete_event(event_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
 
 
 @router.get("/positions", response_model=list[PositionResponse])
-async def list_positions(venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def list_positions(request: Request, venue: CurrentVenue, db: DbSession):
     """All positions, ordered by zone, then number."""
     return await venue_service.list_positions(db, venue)
 
 
 @router.post("/positions", response_model=list[PositionResponse], status_code=status.HTTP_201_CREATED)
-async def create_positions(data: PositionCreateRequest, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def create_positions(request: Request, data: PositionCreateRequest, venue: CurrentVenue, db: DbSession):
     """Create a range of positions in one zone. Errors: PositionAlreadyExistsError."""
     return await venue_service.create_positions(db, venue, data)
 
 
 @router.patch("/positions/{position_id}", response_model=PositionResponse)
+@limiter.limit(lambda: settings.venue_rate_limit)
 async def update_position(
+    request: Request,
     position_id: uuid.UUID,
     data: PositionUpdateRequest,
     venue: CurrentVenue,
@@ -142,7 +162,8 @@ async def update_position(
 
 
 @router.post("/claims", response_model=ClaimResponse, status_code=status.HTTP_201_CREATED)
-async def create_claim(data: ClaimCreateRequest, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def create_claim(request: Request, data: ClaimCreateRequest, venue: CurrentVenue, db: DbSession):
     """Create a claim for a guest at the counter (source "staff"), optionally storing it right away.
 
     positionId implies storing: the claim is stored there immediately.
@@ -153,13 +174,16 @@ async def create_claim(data: ClaimCreateRequest, venue: CurrentVenue, db: DbSess
 
 
 @router.post("/claims/search", response_model=list[ClaimResponse])
-async def search_claims(data: ClaimSearchRequest, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def search_claims(request: Request, data: ClaimSearchRequest, venue: CurrentVenue, db: DbSession):
     """Find claims by the guest's phone or email (exact match), newest first. POST keeps contacts out of URLs."""
     return await claim_service.search_claims(db, venue, data)
 
 
 @router.get("/claims", response_model=list[ClaimResponse])
+@limiter.limit(lambda: settings.venue_rate_limit)
 async def list_claims(
+    request: Request,
     venue: CurrentVenue,
     db: DbSession,
     claim_status: Annotated[ClaimStatus | None, Query(alias="status")] = None,
@@ -180,7 +204,9 @@ async def list_claims(
 
 
 @router.get("/claims/by-token/{guest_token}", response_model=ClaimResponse)
+@limiter.limit(lambda: settings.venue_rate_limit)
 async def get_claim_by_token(
+    request: Request,
     guest_token: Annotated[str, Path(pattern=TOKEN_PATTERN)],
     venue: CurrentVenue,
     db: DbSession,
@@ -190,13 +216,16 @@ async def get_claim_by_token(
 
 
 @router.get("/claims/{claim_id}", response_model=ClaimResponse)
-async def get_claim(claim_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def get_claim(request: Request, claim_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     """Errors: ClaimNotFoundError."""
     return await claim_service.get_claim(db, venue, claim_id)
 
 
 @router.post("/claims/{claim_id}/store", response_model=ClaimResponse)
+@limiter.limit(lambda: settings.venue_rate_limit)
 async def store_claim(
+    request: Request,
     claim_id: uuid.UUID,
     data: ClaimStoreRequest,
     venue: CurrentVenue,
@@ -211,7 +240,8 @@ async def store_claim(
 
 
 @router.post("/claims/{claim_id}/move", response_model=ClaimResponse)
-async def move_claim(claim_id: uuid.UUID, data: ClaimMoveRequest, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def move_claim(request: Request, claim_id: uuid.UUID, data: ClaimMoveRequest, venue: CurrentVenue, db: DbSession):
     """Move a stored claim to another position (a no-op if it's already there).
 
     Errors: ClaimNotFoundError, ClaimWrongStateError (not stored), PositionNotFoundError,
@@ -221,6 +251,7 @@ async def move_claim(claim_id: uuid.UUID, data: ClaimMoveRequest, venue: Current
 
 
 @router.post("/claims/{claim_id}/collect", response_model=ClaimResponse)
-async def collect_claim(claim_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
+@limiter.limit(lambda: settings.venue_rate_limit)
+async def collect_claim(request: Request, claim_id: uuid.UUID, venue: CurrentVenue, db: DbSession):
     """Pickup: stored or unclaimed → collected. Errors: ClaimNotFoundError, ClaimWrongStateError."""
     return await claim_service.collect_claim(db, venue, claim_id)

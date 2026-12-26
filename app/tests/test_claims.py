@@ -446,3 +446,20 @@ class TestGuestRateLimit:
 
         assert codes == [200, 200, 429]
         assert limited.json()["error"] == "RateLimitedError"
+
+
+class TestVenueRateLimit:
+    async def test_limit_comes_from_settings(self, client, venue_headers, monkeypatch):
+        from app.config.limiter import limiter
+        from app.config.settings import settings
+
+        monkeypatch.setattr(limiter, "enabled", True)
+        monkeypatch.setattr(settings, "venue_rate_limit", "2/minute")
+        limiter.reset()
+
+        codes = [(await client.get(f"{API}/venue/me", headers=venue_headers)).status_code for _ in range(3)]
+        limited = await client.get(f"{API}/venue/me", headers=venue_headers)
+        limiter.reset()
+
+        assert codes == [200, 200, 429]
+        assert limited.json()["error"] == "RateLimitedError"
