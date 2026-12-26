@@ -10,6 +10,7 @@ from app.dependencies.auth import CurrentVenue
 from app.schemas.common import ClaimSource, ClaimStatus, SortField, SortOrder
 from app.schemas.venue import (
     ClaimCreateRequest,
+    ClaimMoveRequest,
     ClaimResponse,
     ClaimSearchRequest,
     ClaimStoreRequest,
@@ -207,6 +208,16 @@ async def store_claim(
     PositionOccupiedError, NoFreePositionError.
     """
     return await claim_service.store_claim(db, venue, claim_id, data.position_id)
+
+
+@router.post("/claims/{claim_id}/move", response_model=ClaimResponse)
+async def move_claim(claim_id: uuid.UUID, data: ClaimMoveRequest, venue: CurrentVenue, db: DbSession):
+    """Move a stored claim to another position (a no-op if it's already there).
+
+    Errors: ClaimNotFoundError, ClaimWrongStateError (not stored), PositionNotFoundError,
+    PositionOccupiedError.
+    """
+    return await claim_service.move_claim(db, venue, claim_id, data.position_id)
 
 
 @router.post("/claims/{claim_id}/collect", response_model=ClaimResponse)

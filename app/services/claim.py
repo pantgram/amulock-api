@@ -201,6 +201,28 @@ async def store_claim(db: AsyncSession, venue: Venue, claim_id: uuid.UUID, posit
     return await verify_claim_ownership(claim.id, db, venue)
 
 
+async def move_claim(db: AsyncSession, venue: Venue, claim_id: uuid.UUID, position_id: uuid.UUID) -> Claim:
+    """Move a stored claim to another position; a no-op if it's already there.
+
+    Errors: ClaimNotFoundError, ClaimWrongStateError, PositionNotFoundError, PositionOccupiedError.
+    """
+    await _lock_event_of_claim(db, venue, claim_id)
+    claim = await verify_claim_ownership(claim_id, db, venue, for_update=True)
+    if claim.status != "stored":
+        raise ClaimWrongStateError(f"Only a stored claim can be moved; this one is {claim.status}")
+    if claim.position_id == position_id:
+        return claim
+    position = await _pick_position(db, venue, claim.event_id, position_id)
+    label = position.label
+    claim.position_id = position.id
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Another attendant stored or moved a claim onto the target a moment ago (claims_one_per_position).
+        raise PositionOccupiedError(f"{label} was just taken; try again")
+    return await verify_claim_ownership(claim.id, db, venue)
+
+
 async def collect_claim(db: AsyncSession, venue: Venue, claim_id: uuid.UUID) -> Claim:
     """stored or unclaimed → collected. Errors: ClaimNotFoundError, ClaimWrongStateError."""
     claim = await verify_claim_ownership(claim_id, db, venue, for_update=True)

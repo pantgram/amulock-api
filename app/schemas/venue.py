@@ -124,6 +124,10 @@ class ClaimStoreRequest(CamelModel):
     position_id: uuid.UUID | None = Field(None, description="Omit to use the next free position.")
 
 
+class ClaimMoveRequest(CamelModel):
+    position_id: uuid.UUID = Field(description="The position the stored claim moves to.")
+
+
 class ClaimSearchRequest(ContactInput):
     event_id: uuid.UUID | None = Field(None, description="Omit to search every event of the venue.")
 

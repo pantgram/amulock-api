@@ -173,6 +173,88 @@ class TestStaffClaims:
             assert response.status_code == 404 and response.json()["error"] == "ClaimNotFoundError"
 
 
+class TestMoveClaims:
+    async def test_move_frees_the_old_position(self, client, venue_headers):
+        first = await _staff_claim(client, venue_headers, store=True)
+        await _staff_claim(client, venue_headers, store=True)
+        target = (await _positions(client, venue_headers))[2]
+
+        moved = await client.post(
+            f"{API}/venue/claims/{first['id']}/move", headers=venue_headers, json={"positionId": target["id"]}
+        )
+        again = await _staff_claim(client, venue_headers, store=True)
+
+        assert moved.status_code == 200
+        assert moved.json()["status"] == "stored" and moved.json()["position"]["label"] == "A-3"
+        assert moved.json()["storedAt"] == first["storedAt"]  # it records when, not where
+        assert again["position"]["label"] == "A-1"  # the move freed the old position
+
+    async def test_same_position_is_a_no_op(self, client, venue_headers):
+        claim = await _staff_claim(client, venue_headers, store=True)
+
+        moved = await client.post(
+            f"{API}/venue/claims/{claim['id']}/move",
+            headers=venue_headers,
+            json={"positionId": claim["position"]["id"]},
+        )
+
+        assert moved.status_code == 200
+        assert moved.json()["position"]["label"] == claim["position"]["label"]
+        assert moved.json()["storedAt"] == claim["storedAt"]
+
+    async def test_occupied_target(self, client, venue_headers):
+        claim = await _staff_claim(client, venue_headers, store=True)
+        other = await _staff_claim(client, venue_headers, store=True)
+
+        response = await client.post(
+            f"{API}/venue/claims/{claim['id']}/move",
+            headers=venue_headers,
+            json={"positionId": other["position"]["id"]},
+        )
+
+        assert response.status_code == 409 and response.json()["error"] == "PositionOccupiedError"
+
+    @pytest.mark.parametrize(("store", "then"), [(False, ""), (True, "collect"), (True, "close")])
+    async def test_wrong_state(self, client, venue_headers, store, then):
+        claim = await _staff_claim(client, venue_headers, store=store)
+        if then == "collect":
+            await client.post(f"{API}/venue/claims/{claim['id']}/collect", headers=venue_headers)
+        elif then == "close":
+            event_id = await _current_event_id(client, venue_headers)
+            await client.post(f"{API}/venue/events/{event_id}/close", headers=venue_headers)
+        target = (await _positions(client, venue_headers))[2]
+
+        response = await client.post(
+            f"{API}/venue/claims/{claim['id']}/move", headers=venue_headers, json={"positionId": target["id"]}
+        )
+
+        assert response.status_code == 409 and response.json()["error"] == "ClaimWrongStateError"
+
+    async def test_inactive_and_foreign_positions_are_not_found(self, client, session, venue_headers):
+        claim = await _staff_claim(client, venue_headers, store=True)
+        mine = (await _positions(client, venue_headers))[2]
+        await client.patch(f"{API}/venue/positions/{mine['id']}", headers=venue_headers, json={"isActive": False})
+        other = await create_venue(session, name="Other Club")
+        theirs = (await _positions(client, auth_headers_for(other)))[1]
+
+        for position_id in (mine["id"], theirs["id"]):
+            response = await client.post(
+                f"{API}/venue/claims/{claim['id']}/move", headers=venue_headers, json={"positionId": position_id}
+            )
+            assert response.status_code == 404 and response.json()["error"] == "PositionNotFoundError"
+
+    async def test_another_venues_claim_is_hidden(self, client, session, venue_headers):
+        other = await create_venue(session, name="Other Club")
+        theirs = await _staff_claim(client, auth_headers_for(other))
+        mine = (await _positions(client, venue_headers))[0]
+
+        response = await client.post(
+            f"{API}/venue/claims/{theirs['id']}/move", headers=venue_headers, json={"positionId": mine["id"]}
+        )
+
+        assert response.status_code == 404 and response.json()["error"] == "ClaimNotFoundError"
+
+
 class TestListClaims:
     async def test_no_event_id_is_scoped_to_the_venue(self, client, session, venue_headers):
         """Regression: without eventId the list is still the caller's, never every venue's claims."""

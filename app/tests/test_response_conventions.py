@@ -50,6 +50,7 @@ class TestContract:
             "/api/v1/venue/claims/by-token/{guest_token}",
             "/api/v1/venue/claims/{claim_id}",
             "/api/v1/venue/claims/{claim_id}/store",
+            "/api/v1/venue/claims/{claim_id}/move",
             "/api/v1/venue/claims/{claim_id}/collect",
             "/api/v1/webhooks/clerk",
         }
